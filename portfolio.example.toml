@@ -1,0 +1,28 @@
+# Copy to portfolio.toml, replace the address, then run:
+# crypto-portfolio-tui --check-config
+# crypto-portfolio-tui
+# Full guide: docs/user/configuration.md. Advanced settings: docs/user/config-reference.toml.
+# Optional local benchmark setup: docs/developer/public-benchmarks.md.
+
+[[wallets]]
+label = "Main Solana"
+address = "REPLACE_WITH_YOUR_PUBLIC_WALLET_ADDRESS"
+chains = ["solana"]
+
+# Reuse one EVM address across the chains you actually use:
+# [[wallets]]
+# label = "Main EVM"
+# address = "0xYOUR_40_HEX_CHARACTER_ADDRESS"
+# chains = ["ethereum", "base", "arbitrum", "avalanche", "bsc", "monad"]
+
+# Core accounts also use 0x addresses; select them explicitly when relevant:
+# [[wallets]]
+# label = "Trading"
+# address = "0xYOUR_40_HEX_CHARACTER_ADDRESS"
+# chains = ["hyperliquid", "lighter"]
+
+# Chain sections are optional overrides. Public endpoints, supported protocols,
+# refresh cadence, token filters and chart grouping already have defaults.
+# [chains.solana]
+# rpc_url_env = "SOLANA_RPC_URL"
+# refresh_every_slots = 100

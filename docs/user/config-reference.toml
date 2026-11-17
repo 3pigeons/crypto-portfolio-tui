@@ -1,0 +1,414 @@
+# Add a chain to a top-level wallet's chains list before using its overrides.
+[[wallets]]
+label = "Main"
+address = "REPLACE_WITH_YOUR_PUBLIC_WALLET_ADDRESS"
+chains = ["solana"]
+
+# Advanced reference: defaults and overrides, with top-level wallet assignments and optional chain overrides.
+# For a new setup, start with portfolio.example.toml and docs/user/configuration.md.
+
+# Optional collection limits, shared by every chain. Provider quotas and
+# adapter freshness checks remain independent. These values are the defaults.
+# [collection]
+# request_timeout_seconds = 30 # Fixed per HTTP attempt, after admission; explicit adapter overrides apply
+# maximum_retries = 128 # Total extra attempts per collection; per-call limits also apply
+
+# Recent activity loads on entering history (t); independent of refresh cadence.
+[activity]
+transactions_per_wallet = 10 # Latest account references per wallet, 1–500.
+# Blockscout activity is Ethereum-only; its public default needs no API key.
+# Optional Ethereum overrides:
+# [activity.blockscout.ethereum]
+# api_url = "https://eth.blockscout.com/api/v2"
+# api_key_env = "BLOCKSCOUT_API_KEY" # Optional authenticated Ethereum endpoint
+# max_pages = 16
+# timeout_seconds = 30
+
+# Avalanche activity uses Glacier with no API key; optional overrides:
+# [activity.glacier]
+# enabled = true
+# api_url = "https://glacier-api.avax.network"
+# max_pages = 16
+# timeout_seconds = 30
+
+# BSC activity uses Binplorer's shared freekey; no personal API key is needed.
+# The shared-key maximum is 100 activity entries per wallet.
+# [activity.binplorer]
+# enabled = true
+# api_url = "https://api.binplorer.com"
+# timeout_seconds = 30
+
+# Copy to portfolio.toml and replace the example wallet.
+[chains.solana]
+rpc_url = "https://api.mainnet-beta.solana.com"
+# Prefer an environment variable for RPC credentials; it overrides rpc_url.
+rpc_url_env = "SOLANA_RPC_URL"
+refresh_every_slots = 100
+# Poll slots every second. Publish once at startup, then after each 100-slot advance.
+poll_interval_ms = 1000
+commitment = "confirmed"
+kamino = true
+# Stake accounts whose withdrawal authority is one of the configured wallets.
+native_stake = true
+# Jupiter DAO JUP escrow principal and pending withdrawals; addresses are derived locally.
+jup_staking = true
+
+# Shared across all protocol discovery tasks; snapshot chunks still start together.
+[chains.solana.rpc]
+max_in_flight = 32
+
+[chains.solana.jupiter]
+# Verified registry loads once at startup and stays fixed until restart.
+# Optional key; without it, Jupiter requests are paced at one every 2 seconds.
+api_key_env = "JUPITER_API_KEY"
+# Price blockId is checked against the current slot, not block height.
+# Quote age allowance, independent of refresh_every_slots.
+max_price_age_slots = 3000
+# For recognized staking tokens, use on-chain NAV (account batches may span slots) × fresh SOL if a quote is stale/missing.
+nav_fallback = true
+
+[chains.solana.lending]
+# On-chain lending positions share the final wallet/LP snapshot. All switches default to true.
+juplend = true
+project0 = true
+save = true
+
+[chains.solana.liquidity]
+# Directly owned LP positions; requires filtered getProgramAccounts RPC support.
+# All switches default to true.
+enabled = true
+pumpswap = true
+orca = true
+meteora = true
+raydium = true
+# Managed liquidity vaults, including directly farm-staked vault shares.
+kamino = true
+
+[tokens]
+# Display filter only: priced dust still contributes to the total.
+min_display_usd = "1.00"
+# Mint addresses only. Ignored balances are excluded from wallet net worth.
+ignore = []
+# Always show these mints, even if unpriced or below min_display_usd.
+include = []
+# Explicitly permit pricing of these mints even if absent/flagged in the registry.
+# This does not invent a price. ignore still takes precedence.
+allow = []
+
+[chart]
+# Combine assets worth strictly less than this % of total priced net worth.
+# Chart only; individual wallet rows and recorded balances remain unchanged.
+# Set to 0 to disable grouping.
+others_below_percent = "1.0"
+
+# Optional Ethereum mainnet overrides; select ethereum in a top-level wallet first.
+# Hyperliquid Core is configured separately; see the section at the end.
+# [chains.ethereum]
+# rpc_url = "https://ethereum-rpc.publicnode.com"
+# rpc_url_env = "ETHEREUM_RPC_URL"
+# refresh_every_blocks = 5
+# poll_interval_ms = 5000
+# multicall_batch_size = 150
+#
+# [chains.ethereum.tokens]
+# registry_url = "https://tokens.uniswap.org"
+# extra = []
+#
+# [chains.ethereum.prices]
+# api_url = "https://coins.llama.fi"
+# max_price_age_seconds = 1200
+# min_confidence = "0.90"
+#
+# [chains.ethereum.protocols]
+# morpho = true
+# spark = true
+# maple = true
+# fluid = true
+# pendle = true
+# curve = true
+# convex = true
+# morpho_api_url = "https://api.morpho.org/graphql"
+# # Identity catalogs load once; quantities always come from the current RPC block.
+# curve_api_url = "https://api.curve.finance/v1/getPools/all/ethereum"
+# pendle_api_url = "https://api-v2.pendle.finance/core/v2/markets/all"
+# curve_positions_api_url = "https://prices.curve.finance/v1/liquidity/ethereum"
+# convex_api_url = "https://curve.convexfinance.com/api/curve/pools"
+# # Ethereum token/receipt identities and staking events use keyless Routescan.
+# routescan_api_url = "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api"
+# pendle_positions_api_url = "https://api-v2.pendle.finance/core/v1/dashboard/positions/database"
+# aave = true
+# aave_markets = ["v3-core", "v3-lido", "v3-etherfi", "v2-core"]
+# uniswap_v3 = true
+# uniswap_v4 = true
+# Optional on any supported EVM chain; identities only, RPC proves complete ownership:
+# uniswap_v4_nft_ids = { "0xYOUR_40_HEX_CHARACTER_ADDRESS" = ["123", "456"] }
+# # Token-ID discovery only; ownership/count/liquidity/fees are checked on-chain.
+# uniswap_v4_indexer_url = "https://eth.blockscout.com/api/v2"
+# # Canonical Uniswap v2 pair contracts to inspect for wallet-held LP shares.
+# uniswap_v2_pairs = []
+# compound_v3 = true
+# compound_markets = ["usdc", "weth", "usdt"]
+# max_positions_per_wallet = 1000
+
+# Optional Hyperliquid Core (spot, perps, vault deposits and HYPE staking).
+# This tracks Core accounts; it does not enumerate HyperEVM ERC-20 balances.
+# [chains.hyperliquid]
+# Optional Core activity history endpoint; no key required by the default.
+# explorer_url = "https://rpc.hyperliquid.xyz/explorer"
+# api_url = "https://api.hyperliquid.xyz"
+# rpc_url = "https://rpc.hyperliquid.xyz/evm"
+# rpc_url_env = "HYPERLIQUID_RPC_URL"
+# refresh_every_blocks = 100
+# poll_interval_ms = 1000
+# max_in_flight = 4
+# max_state_age_seconds = 30
+# perpetuals = true
+# vaults = true
+# staking = true
+# Discover all perp DEXs once per session by default, including HIP-3 venues.
+# To explicitly limit coverage: perp_dexes = ["", "xyz"]
+# Use the actual account/subaccount, not an API agent address.
+# Public HLP vault example; replace with your own account.
+
+
+# Optional Base mainnet: ETH/ERC-20 wallets, Aave v3, Compound III,
+# Morpho Blue/Vaults V1/V2, and directly owned Uniswap v3/v4 positions.
+# [chains.base]
+# rpc_url = "https://base.drpc.org"
+# rpc_url_env = "BASE_RPC_URL"
+# refresh_every_blocks = 25
+# poll_interval_ms = 2000
+# multicall_batch_size = 150
+# [chains.base.tokens]
+# registry_url = "https://tokens.uniswap.org"
+# extra = []
+# [chains.base.prices]
+# api_url = "https://coins.llama.fi"
+# max_price_age_seconds = 1200
+# min_confidence = "0.90"
+# [chains.base.protocols]
+# aave = true
+# compound_v3 = true
+# compound_markets = ["usdc", "weth", "usdbc", "usds"]
+# morpho = true
+# morpho_api_url = "https://api.morpho.org/graphql"
+# uniswap_v3 = true
+# uniswap_v4 = true
+# Optional NFT inventory API; no default (public Base Blockscout requires access).
+# uniswap_v4_indexer_url = "https://YOUR_BASE_INDEXER/api/v2"
+# max_positions_per_wallet = 1000
+# Held v4 NFTs remain explicitly unpriced if the indexer is unavailable.
+# Aerodrome and other Base-specific protocols are not integrated yet.
+
+# Monad mainnet (143), independently scheduled. Replace with your own wallets.
+# [chains.monad]
+# rpc_url = "https://rpc2.monad.xyz"
+# rpc_url_env = "MONAD_RPC_URL"
+# refresh_every_blocks = 100
+# poll_interval_ms = 2000
+# multicall_batch_size = 150
+# [chains.monad.tokens]
+# registry_url = "https://raw.githubusercontent.com/monad-crypto/token-list/main/tokenlist-mainnet.json"
+# extra = []
+# [chains.monad.prices]
+# api_url = "https://coins.llama.fi"
+# max_price_age_seconds = 1200
+# min_confidence = "0.90"
+# [chains.monad.protocols]
+# Native staking uses current wallet-scoped getters; no historical log scan.
+# staking = true
+# aave = true
+# neverland = true
+# curvance = true
+# morpho = true
+# morpho_api_url = "https://api.morpho.org/graphql"
+# uniswap_v3 = true
+# uniswap_v4 = true
+# max_positions_per_wallet = 1000
+# Optional: a working Blockscout-compatible v4 NFT inventory endpoint.
+# uniswap_v4_indexer_url = "https://YOUR_MONAD_INDEXER/api/v2"
+# Without an indexer, held v4 NFTs remain visible as unpriced custody claims.
+# Includes current stake, pending delegation changes and current validator rewards.
+# Withdrawals and exited-validator rewards are not discovered; coverage is partial.
+# Optional recent activity override; default reuses the Monad balance RPC.
+# [chains.monad.activity]
+# rpc_url = "https://YOUR_QUERY_ENABLED_MONAD_RPC"
+# rpc_url_env = "MONAD_ACTIVITY_RPC_URL"
+# max_pages = 8        # Total MIP-16 pages across sender/recipient filters
+# timeout_seconds = 30 # Entire wallet history request; cached data retained on failure
+
+# BNB Smart Chain mainnet (56), with its own wallets and schedule.
+# [chains.bsc]
+# rpc_url = "https://bsc-rpc.publicnode.com"
+# rpc_url_env = "BSC_RPC_URL"
+# refresh_every_blocks = 100
+# poll_interval_ms = 2000
+# multicall_batch_size = 150
+# [chains.bsc.tokens]
+# registry_url = "https://tokens.uniswap.org"
+# extra = []
+# [chains.bsc.prices]
+# api_url = "https://coins.llama.fi"
+# max_price_age_seconds = 1200
+# min_confidence = "0.90"
+# [chains.bsc.protocols]
+# aave = true
+# venus = true
+# pancakeswap_v3 = true
+# uniswap_v3 = true
+# uniswap_v4 = true
+# max_positions_per_wallet = 1000
+# Optional Blockscout-compatible v4 NFT inventory service:
+# uniswap_v4_indexer_url = "https://YOUR_BSC_INDEXER/api/v2"
+# Enable Morpho Blue and Vault V1 for configured positions or a compatible inventory API.
+# morpho = false
+# morpho_api_url = "https://YOUR_BSC_MORPHO_DISCOVERY/graphql"
+# Pancake v2/Infinity and farm incentives, Venus staking/vaults/spokes are excluded.
+# Wallet -> Blue market IDs. Set morpho = true. This scopes coverage to this list.
+# [chains.bsc.protocols.morpho_market_ids]
+# "0xYOUR_40_HEX_CHARACTER_ADDRESS" = ["0xYOUR_64_HEX_CHARACTER_MARKET_ID"]
+# [chains.bsc.protocols.morpho_vault_addresses]
+# "0xYOUR_40_HEX_CHARACTER_ADDRESS" = ["0xYOUR_40_HEX_CHARACTER_V1_VAULT_ADDRESS"]
+
+# Robinhood Chain mainnet (4663); native currency is ETH.
+# [chains.robinhood]
+# rpc_url = "https://rpc.mainnet.chain.robinhood.com"
+# rpc_url_env = "ROBINHOOD_RPC_URL"
+# refresh_every_blocks = 500
+# poll_interval_ms = 2000
+# multicall_batch_size = 150
+# [chains.robinhood.tokens]
+# registry_url = "https://api.robinhood.com/rhj/assets"
+# extra = []
+# [chains.robinhood.prices]
+# api_url = "https://coins.llama.fi"
+# max_price_age_seconds = 1200
+# min_confidence = "0.90"
+# [chains.robinhood.protocols]
+# morpho = true
+# morpho_api_url = "https://api.morpho.org/graphql"
+# uniswap_v3 = true
+# uniswap_v4 = true
+# max_positions_per_wallet = 1000
+# Optional working Blockscout-compatible inventory service:
+# uniswap_v4_indexer_url = "https://YOUR_ROBINHOOD_INDEXER/api/v2"
+# Without an indexer, held v4 NFTs remain visible as unpriced custody claims.
+# Morpho Blue and Vaults V2 are covered; V1 and Midnight are not configured.
+# Refreshes count local L2 blocks. Testnet 46630 is not supported/priced.
+
+# Thru betanet (chain ID 2); balances always remain unpriced.
+# [chains.thru]
+# network = "betanet"
+# rpc_url = "https://rpc.betanet.thru.org"
+# rpc_url_env = "THRU_RPC_URL"
+# refresh_every_slots = 100
+# poll_interval_ms = 2000 # Fallback when live finalized heights are unavailable.
+# account_batch_size = 500 # Candidate cap; reads also have a payload-size budget.
+# [chains.thru.tokens]
+# extra = []     # Mint identities: derive canonical seed-zero token accounts.
+# accounts = []  # Explicit token accounts for custom seeds; owner checked at S.
+# max_mints = 5000
+# discover_mints = false
+# Optional global mint discovery loads once, but currently hits the public
+# betanet account-listing database budget. Known/configured balances still work.
+# [chains.thru.protocols]
+# clob = true
+# amm = true
+# discover_markets = false # Optional program-owned account listing; no history.
+# max_accounts = 256       # Bound configured + discovered identities together.
+# Market lists default to empty after the 2026-11-18 betanet reset.
+# Add independently verified current markets/pools; each is checked at slot S.
+# clob_markets = []
+# amm_pools = []
+# CLOB: seated free balances + order escrow, excluding seatless orders.
+# AMM: exact LP shares, without an unverified reserve-redemption conversion.
+# No external pricing configuration is accepted for betanet assets.
+
+# Arbitrum One mainnet (42161); gas/native currency is ETH, not ARB.
+# [chains.arbitrum]
+# rpc_url = "https://arb1.arbitrum.io/rpc"
+# rpc_url_env = "ARBITRUM_RPC_URL"
+# refresh_every_blocks = 100
+# poll_interval_ms = 2000
+# multicall_batch_size = 150
+# [chains.arbitrum.tokens]
+# registry_url = "https://tokens.uniswap.org"
+# extra = []
+# [chains.arbitrum.prices]
+# api_url = "https://coins.llama.fi"
+# max_price_age_seconds = 1200
+# min_confidence = "0.90"
+# [chains.arbitrum.protocols]
+# gmx = true
+# gmx_oracle_url = "https://arbitrum-api-fallback.gmxinfra.io"
+# aave = true
+# compound_v3 = true
+# compound_markets = ["usdc", "usdc.e", "usdt", "weth"]
+# morpho = true
+# morpho_api_url = "https://api.morpho.org/graphql"
+# uniswap_v3 = true
+# uniswap_v4 = true
+# max_positions_per_wallet = 1000
+# Optional working Blockscout-compatible v4 inventory service:
+# uniswap_v4_indexer_url = "https://YOUR_ARBITRUM_INDEXER/api/v2"
+# Without it, held v4 NFTs stay visible as unpriced custody claims.
+# Cadence counts Arbitrum L2 blocks; Nova and Sepolia are separate networks.
+# GMX v2 direct GM/GLV shares are supported; V1, perpetuals and staking are excluded.
+# Camelot, Pendle and other Arbitrum-specific positions are not integrated.
+
+# Avalanche C-Chain mainnet (43114); gas/native currency is AVAX.
+# [chains.avalanche]
+# rpc_url = "https://api.avax.network/ext/bc/C/rpc"
+# rpc_url_env = "AVALANCHE_RPC_URL"
+# refresh_every_blocks = 100
+# poll_interval_ms = 2000
+# multicall_batch_size = 150
+# [chains.avalanche.tokens]
+# registry_url = "https://tokens.uniswap.org"
+# extra = []
+# [chains.avalanche.prices]
+# api_url = "https://coins.llama.fi"
+# max_price_age_seconds = 1200
+# min_confidence = "0.90"
+# [chains.avalanche.protocols]
+# gmx = true
+# gmx_oracle_url = "https://avalanche-api-fallback.gmxinfra.io"
+# aave = true
+# aave_markets = ["v3-core", "v2-core"]
+# uniswap_v3 = true
+# uniswap_v4 = true
+# max_positions_per_wallet = 1000
+# Default keyless native Routescan inventory API (IDs only; RPC validates ownership):
+# uniswap_v4_indexer_url = "https://api.routescan.io/v2/network/mainnet/evm/43114"
+# A compatible Blockscout v2 base can override it.
+# Held v4 NFTs remain unpriced custody claims without a working service.
+# This is C-Chain only: excludes Fuji, X/P-Chain balances and native staking.
+# Benqi/Trader Joe positions, Morpho and Compound III are not integrated.
+
+# Optional Lighter Core: spot, USDC perp-account equity, public-pool shares and LIT staking/unstaking.
+# Wallets are L1 owner addresses; main/subaccounts are discovered on each refresh.
+# No API key or Ethereum RPC. API state is latest, not pinned to a block.
+# [chains.lighter]
+# api_url = "https://mainnet.zklighter.elliot.ai"
+# refresh_every_seconds = 30
+# poll_interval_ms = 1000
+# max_in_flight = 4
+# max_accounts_per_wallet = 100
+# Public account found through Lighter's public trade feed; replace with your wallet.
+
+# Optional Bitcoin mainnet. Assign each address to chains = ["bitcoin"] first.
+# No xpub/descriptor/change-address discovery; only explicitly listed addresses.
+# Confirmed BTC + signed unconfirmed net changes contribute to the total.
+# [chains.bitcoin]
+# api_url = "https://blockstream.info/api"
+# # Compatible alternative: "https://mempool.space/api"
+# api_url_env = "BITCOIN_API_URL"
+# refresh_every_seconds = 60
+# poll_interval_ms = 1000 # Local clock only; no HTTP head poll
+# max_in_flight = 4
+#
+# [chains.bitcoin.prices]
+# api_url = "https://coins.llama.fi"
+# max_price_age_seconds = 1200
+# min_confidence = "0.90"
+# Native token filter identifier: bitcoin:btc

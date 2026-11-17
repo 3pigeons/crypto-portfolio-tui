@@ -1,0 +1,36 @@
+# Crypto Portfolio TUI
+
+> MIT-licensed Rust terminal portfolio tracker for wallet-derived multichain assets and DeFi positions. Native/curated token holdings, liquidity, lending, borrowing, staking, Core accounts, explicit durable snapshots and recent activity. Runs locally and queries configured RPC/API providers.
+
+The executable and Cargo package are crypto-portfolio-tui. The Rust library is crypto_portfolio_tui. Wallet configuration uses top-level [[wallets]] entries containing label, address and chains. Per-chain settings are optional overrides. CLI modes include --check-config (offline JSON), --once (live JSON), --snapshot (durable capture), --historical (offline TUI) and --demo --preview (offline text).
+
+Thru support targets betanet (chain ID 2), using https://rpc.betanet.thru.org by default. Its native and fungible balances stay unpriced. The `thru` configuration key refers to this betanet integration.
+
+Live tracking starts from wallet configuration without a local blockchain database or previous portfolio history. RPC batches, deduplication, bounded concurrency and independent API branches reduce startup work. Session identity caches are distinct from fresh quantities; explicitly saved history and recent-activity caches persist locally.
+
+## Start
+
+- [Project README](README.md): Installation, quick start, coverage and commands.
+- [User guides](docs/user/README.md): Setup, controls, coverage, history and CLI.
+- [Developer guides](docs/developer/README.md): Architecture, code ownership, accounting and request flows.
+- [Configuration](docs/user/configuration.md): Wallet-first syntax, defaults, overrides and validation.
+- [Minimal config](portfolio.example.toml): Small starting point with placeholders.
+- [Agent usage](docs/user/cli.md): CLI output, exit codes and provider/persistence scope.
+
+## Contribute
+
+- [Agent instructions](AGENTS.md): Repository boundaries, accounting invariants and commands.
+- [Contributing](CONTRIBUTING.md): Development, testing and change descriptions.
+- [CI and releases](docs/developer/ci.md): Checks, coverage, dependency policy and draft release automation.
+- [Architecture](docs/developer/architecture.md): Execution paths, request techniques and state lifetimes.
+- [Source map](docs/developer/source-layout.md): Module ownership and reading routes.
+- [Scheduling](docs/developer/scheduling.md): Scoped DAGs, read batching and endpoint budgets.
+- [Network flows](docs/developer/network/README.md): Endpoints and ASCII call graphs for every chain.
+
+## Reference
+
+- [Usage guide](docs/user/usage.md): Controls, live charts and activity.
+- [Coverage](docs/user/coverage.md): Supported chains, positions and limitations.
+- [Advanced config](docs/user/config-reference.toml): Provider, protocol and rate-limit settings.
+- [Historical snapshots](docs/user/history.md): Local capture format and browsing semantics.
+- [License](LICENSE): MIT.

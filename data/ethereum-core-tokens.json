@@ -1,0 +1,12 @@
+{
+  "name": "Ethereum core tokens missing from Uniswap's default list",
+  "tokens": [
+    { "chainId": 1, "address": "0xae7ab96520de3a18e5e111b5eaab095312d7fe84", "symbol": "stETH", "source": "https://docs.lido.fi/deployed-contracts/" },
+    { "chainId": 1, "address": "0x7f39c581f595b53c5cb19bd0b3f8da6c935e2ca0", "symbol": "wstETH", "source": "https://docs.lido.fi/deployed-contracts/" },
+    { "chainId": 1, "address": "0xae78736cd615f374d3085123a210448e74fc6393", "symbol": "rETH", "source": "https://docs.rocketpool.net/liquid-staking/via-rp.html" },
+    { "chainId": 1, "address": "0x35fa164735182de50811e8e2e824cfb9b6118ac2", "symbol": "eETH", "source": "https://etherfi.gitbook.io/etherfi/developers/contracts-and-integrations/deployed-contracts" },
+    { "chainId": 1, "address": "0xcd5fe23c85820f7b72d0926fc9b05b43e359b7ee", "symbol": "weETH", "source": "https://etherfi.gitbook.io/etherfi/developers/contracts-and-integrations/deployed-contracts" },
+    { "chainId": 1, "address": "0x4c9edd5852cd905f086c759e8383e09bff1e68b3", "symbol": "USDe", "source": "https://docs.ethena.fi/technical-design/key-addresses" },
+    { "chainId": 1, "address": "0x9d39a5de30e57443bff2a8307a4256c8797a3497", "symbol": "sUSDe", "source": "https://docs.ethena.fi/technical-design/key-addresses" }
+  ]
+}

@@ -1,0 +1,120 @@
+{
+  "name": "Monad core token identities (Monad Foundation token list, 2026-10-29)",
+  "tokens": [
+    {
+      "chainId": 143,
+      "address": "0x00000000efe302beaa2b3e6e1b18d08d69a9012a",
+      "symbol": "AUSD"
+    },
+    {
+      "chainId": 143,
+      "address": "0xfc421ad3c883bf9e7c4f42de845c4e4405799e73",
+      "symbol": "GHO"
+    },
+    {
+      "chainId": 143,
+      "address": "0xecac9c5f704e954931349da37f60e39f515c11c1",
+      "symbol": "LBTC"
+    },
+    {
+      "chainId": 143,
+      "address": "0x91b81bfbe3a747230f0529aa28d8b2bc898e6d56",
+      "symbol": "LVMON"
+    },
+    {
+      "chainId": 143,
+      "address": "0xea17e5a9efebf1477db45082d67010e2245217f1",
+      "symbol": "SOL"
+    },
+    {
+      "chainId": 143,
+      "address": "0x111111d2bf19e43c34263401e0cad979ed1cdb61",
+      "symbol": "USD1"
+    },
+    {
+      "chainId": 143,
+      "address": "0x754704bc059f8c67012fed69bc8a327a5aafb603",
+      "symbol": "USDC"
+    },
+    {
+      "chainId": 143,
+      "address": "0xe7cd86e13ac4309349f30b3435a9d337750fc82d",
+      "symbol": "USDT0"
+    },
+    {
+      "chainId": 143,
+      "address": "0x5d3a1ff2b6bab83b63cd9ad0787074081a52ef34",
+      "symbol": "USDe"
+    },
+    {
+      "chainId": 143,
+      "address": "0x0555e30da8f98308edb960aa94c0db47230d2b9c",
+      "symbol": "WBTC"
+    },
+    {
+      "chainId": 143,
+      "address": "0xee8c0e9f1bffb4eb878d8f15f368a02a35481242",
+      "symbol": "WETH"
+    },
+    {
+      "chainId": 143,
+      "address": "0x3bd359c1119da7da1d913d1c4d2b7c461115433a",
+      "symbol": "WMON"
+    },
+    {
+      "chainId": 143,
+      "address": "0x0c65a0bc65a5d819235b71f554d210d3f80e0852",
+      "symbol": "aprMON"
+    },
+    {
+      "chainId": 143,
+      "address": "0xd18b7ec58cdf4876f6afebd3ed1730e4ce10414b",
+      "symbol": "cbBTC"
+    },
+    {
+      "chainId": 143,
+      "address": "0x8498312a6b3cbd158bf0c93abdcf29e6e4f55081",
+      "symbol": "gMON"
+    },
+    {
+      "chainId": 143,
+      "address": "0x06ab4f89b4abaee213a8cf64188dea47e4ab11eb",
+      "symbol": "hMON"
+    },
+    {
+      "chainId": 143,
+      "address": "0x61b29efef2e6f866ba4aaefdb87d2837c6a22b9c",
+      "symbol": "sLVMON"
+    },
+    {
+      "chainId": 143,
+      "address": "0xa3227c5969757783154c60bf0bc1944180ed81b9",
+      "symbol": "sMON"
+    },
+    {
+      "chainId": 143,
+      "address": "0x211cc4dd073734da055fbf44a2b4667d5e5fe5d2",
+      "symbol": "sUSDe"
+    },
+    {
+      "chainId": 143,
+      "address": "0x1b68626dca36c7fe922fd2d55e4f631d962de19c",
+      "symbol": "shMON"
+    },
+    {
+      "chainId": 143,
+      "address": "0xab6e5a0c3799d020c790d34f7b2c02639e238af7",
+      "symbol": "syrupUSDC"
+    },
+    {
+      "chainId": 143,
+      "address": "0xa3d68b74bf0528fdd07263c60d6488749044914b",
+      "symbol": "weETH"
+    },
+    {
+      "chainId": 143,
+      "address": "0x10aeaf63194db8d453d4d85a06e5efe1dd0b5417",
+      "symbol": "wstETH"
+    }
+  ]
+}

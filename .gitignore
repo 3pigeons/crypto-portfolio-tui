@@ -1,0 +1,15 @@
+/target/
+/portfolio.toml
+/config.toml
+/benchmarks/
+/docs/user/public-samples.toml
+/docs/user/thru-samples.toml
+*.jsonl
+/snapshots/
+/activity-cache.json
+/coverage/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example

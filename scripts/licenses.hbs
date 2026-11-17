@@ -1,0 +1,20 @@
+Third-party licenses for Crypto Portfolio TUI
+Generated from the locked Cargo dependency graph.
+The project's own code is licensed under the MIT license in LICENSE.
+
+{{#each licenses}}
+===============================================================================
+{{{name}}} ({{{id}}})
+
+Used by:
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}
+{{#each crate.authors}}
+  {{{this}}}
+{{/each}}
+  {{{crate.repository}}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

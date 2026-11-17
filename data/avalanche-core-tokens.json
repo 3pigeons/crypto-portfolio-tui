@@ -1,0 +1,115 @@
+{
+  "name": "Avalanche C-Chain core token identities",
+  "tokens": [
+    {
+      "chainId": 43114,
+      "address": "0x00000000efe302beaa2b3e6e1b18d08d69a9012a",
+      "symbol": "AUSD"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x152b9d0fdc40c096757f570a51e494bd4b943e50",
+      "symbol": "BTCb"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x211cc4dd073734da055fbf44a2b4667d5e5fe5d2",
+      "symbol": "sUSDe"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x2b2c81e08f1af8835a78bb2a90ae924ace0ea4be",
+      "symbol": "sAVAX"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x49d5c2bdffac6ce2bfdb6640f4f80f226bc10bab",
+      "symbol": "WETH"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x50b7545627a5162f82a992c33b87adc75187b218",
+      "symbol": "WBTCe"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x5947bb275c521040051d82396192181b413227a3",
+      "symbol": "LINK"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x5c49b268c9841aff1cc3b0a418ff5c3442ee3f3b",
+      "symbol": "MAI"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x5d3a1ff2b6bab83b63cd9ad0787074081a52ef34",
+      "symbol": "USDe"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x63a72806098bd3d9520cc43356dd78afe5d386d9",
+      "symbol": "AAVE"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x6e84a6216ea6dacc71ee8e6b0a5b7322eebc0fdd",
+      "symbol": "JOE"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x7bfd4ca2a6cf3a3fddd645d10b323031afe47ff0",
+      "symbol": "wrsETH"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x8729438eb15e2c8b576fcc6aecda6a148776c0f5",
+      "symbol": "QI"
+    },
+    {
+      "chainId": 43114,
+      "address": "0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7",
+      "symbol": "USDT"
+    },
+    {
+      "chainId": 43114,
+      "address": "0xa7d7079b0fead91f3e65f86e8915cb59c1a4c664",
+      "symbol": "USDCe"
+    },
+    {
+      "chainId": 43114,
+      "address": "0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7",
+      "symbol": "WAVAX"
+    },
+    {
+      "chainId": 43114,
+      "address": "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e",
+      "symbol": "USDC"
+    },
+    {
+      "chainId": 43114,
+      "address": "0xc7198437980c041c805a1edcba50c1ce5db95118",
+      "symbol": "USDTe"
+    },
+    {
+      "chainId": 43114,
+      "address": "0xc891eb4cbdeff6e073e859e987815ed1505c2acd",
+      "symbol": "EURC"
+    },
+    {
+      "chainId": 43114,
+      "address": "0xd24c2ad096400b6fbcd2ad8b24e7acbc21a1da64",
+      "symbol": "FRAX"
+    },
+    {
+      "chainId": 43114,
+      "address": "0xd586e7f844cea2f87f50152665bcbc2c279d8d70",
+      "symbol": "DAIe"
+    },
+    {
+      "chainId": 43114,
+      "address": "0xfc421ad3c883bf9e7c4f42de845c4e4405799e73",
+      "symbol": "GHO"
+    }
+  ]
+}

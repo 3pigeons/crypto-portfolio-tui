@@ -1,0 +1,170 @@
+{
+  "name": "BSC core token identities (Uniswap, PancakeSwap and Venus registries, 2026-10-30)",
+  "tokens": [
+    {
+      "chainId": 56,
+      "address": "0xfb6115445bff7b52feb98650c87f44907e58f802",
+      "symbol": "AAVE"
+    },
+    {
+      "chainId": 56,
+      "address": "0x3ee2200efb3400fabb9aacf31297cbdd1d435d47",
+      "symbol": "ADA"
+    },
+    {
+      "chainId": 56,
+      "address": "0x52f24a5e03aee338da5fd9df68d2b6fae1178827",
+      "symbol": "ankrBNB"
+    },
+    {
+      "chainId": 56,
+      "address": "0x1bdd3cf7f79cfb8edbb955f20ad99211551ba275",
+      "symbol": "BNBx"
+    },
+    {
+      "chainId": 56,
+      "address": "0x7130d2a12b9bcbfae4f2634d864a1ee1ce3ead9c",
+      "symbol": "BTCB"
+    },
+    {
+      "chainId": 56,
+      "address": "0xe9e7cea3dedca5984780bafc599bd69add087d56",
+      "symbol": "BUSD"
+    },
+    {
+      "chainId": 56,
+      "address": "0x0e09fabb73bd3ade0a17ecc321fd13a19e81ce82",
+      "symbol": "CAKE"
+    },
+    {
+      "chainId": 56,
+      "address": "0x1af3f329e8be154074d8769d1ffa4ee058b1dbc3",
+      "symbol": "DAI"
+    },
+    {
+      "chainId": 56,
+      "address": "0xba2ae424d960c26247dd6c32edc70b295c744c43",
+      "symbol": "DOGE"
+    },
+    {
+      "chainId": 56,
+      "address": "0xc5f0f7b66764f6ec8c8dff7ba683102295e16409",
+      "symbol": "FDUSD"
+    },
+    {
+      "chainId": 56,
+      "address": "0xf8a0bf9cf54bb92f17374d9e9a321e6a111a51bd",
+      "symbol": "LINK"
+    },
+    {
+      "chainId": 56,
+      "address": "0xfceb31a79f71ac9cbdcf853519c1b12d379edc46",
+      "symbol": "LISTA"
+    },
+    {
+      "chainId": 56,
+      "address": "0x0782b6d8c4551b9760e74c0545a9bcd90bdc41e5",
+      "symbol": "lisUSD"
+    },
+    {
+      "chainId": 56,
+      "address": "0x4338665cbb7b2485a8855a139b75d5e34ab0db94",
+      "symbol": "LTC"
+    },
+    {
+      "chainId": 56,
+      "address": "0xb0b84d294e0c75a6abe60171b70edeb2efd14a1b",
+      "symbol": "slisBNB"
+    },
+    {
+      "chainId": 56,
+      "address": "0x570a5d26f7765ecb712c0924e4de545b89fd43df",
+      "symbol": "SOL"
+    },
+    {
+      "chainId": 56,
+      "address": "0xfa54ff1a158b5189ebba6ae130ced6bbd3aea76e",
+      "symbol": "SOL"
+    },
+    {
+      "chainId": 56,
+      "address": "0x4aae823a6a0b376de6a78e74ecc5b079d38cbcf7",
+      "symbol": "SolvBTC"
+    },
+    {
+      "chainId": 56,
+      "address": "0x211cc4dd073734da055fbf44a2b4667d5e5fe5d2",
+      "symbol": "sUSDe"
+    },
+    {
+      "chainId": 56,
+      "address": "0x4b0f1812e5df2a09796481ff14017e6005508003",
+      "symbol": "TWT"
+    },
+    {
+      "chainId": 56,
+      "address": "0x8d0d000ee44948fc98c9b98a4fa4921476f08b0d",
+      "symbol": "USD1"
+    },
+    {
+      "chainId": 56,
+      "address": "0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d",
+      "symbol": "USDC"
+    },
+    {
+      "chainId": 56,
+      "address": "0x392004bee213f1ff580c867359c246924f21e6ad",
+      "symbol": "USDD"
+    },
+    {
+      "chainId": 56,
+      "address": "0x45e51bc23d592eb2dba86da3985299f7895d66ba",
+      "symbol": "USDD"
+    },
+    {
+      "chainId": 56,
+      "address": "0x5d3a1ff2b6bab83b63cd9ad0787074081a52ef34",
+      "symbol": "USDe"
+    },
+    {
+      "chainId": 56,
+      "address": "0x5a110fc00474038f6c02e89c707d638602ea44b5",
+      "symbol": "USDF"
+    },
+    {
+      "chainId": 56,
+      "address": "0x55d398326f99059ff775485246999027b3197955",
+      "symbol": "USDT"
+    },
+    {
+      "chainId": 56,
+      "address": "0x4bd17003473389a42daf6a0a729f6fdb328bbbd7",
+      "symbol": "VAI"
+    },
+    {
+      "chainId": 56,
+      "address": "0xa2e3356610840701bdf5611a53974510ae27e2e1",
+      "symbol": "wBETH"
+    },
+    {
+      "chainId": 56,
+      "address": "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
+      "symbol": "WBNB"
+    },
+    {
+      "chainId": 56,
+      "address": "0x2170ed0880ac9a755fd29b2688956bd959f933f8",
+      "symbol": "WETH"
+    },
+    {
+      "chainId": 56,
+      "address": "0x1d2f0da169ceb9fc7b3144628db156f3f6c60dbe",
+      "symbol": "XRP"
+    },
+    {
+      "chainId": 56,
+      "address": "0xcf6bb5389c92bdda8a3747ddb454cb7a64626c63",
+      "symbol": "XVS"
+    }
+  ]
+}
