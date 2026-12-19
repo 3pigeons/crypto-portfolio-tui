@@ -42,9 +42,7 @@ impl Solana {
         let mut batch_supported = self.snapshot_batches.load(Ordering::Relaxed);
         let mut last_slots = BTreeSet::new();
         let mut attempt = 0;
-        let mut batch_throttles = 0;
         while attempt < attempts {
-            let mut probe_only = false;
             self.rpc_schedule.record("snapshot_rounds", 1);
             let mut replies = None;
             let pending = parts.pending();
@@ -70,15 +68,9 @@ impl Solana {
                                         .all(|r| r["error"]["code"].as_i64() == Some(429))
                             }) =>
                     {
-                        batch_throttles += 1;
-                        if batch_throttles >= 2 {
-                            // Some public providers reject account arrays with
-                            // 429 even when individual calls work. Fall back
-                            // under the same pacing for this snapshot only.
-                            batch_supported = false;
-                        } else {
-                            probe_only = true;
-                        }
+                        // Use individual reads under the shared cooldown.
+                        // Remember the fallback after the snapshot completes.
+                        batch_supported = false;
                     }
                     Ok(body)
                         if body["error"]["code"]
@@ -146,21 +138,11 @@ impl Solana {
                                 status.0 == reqwest::StatusCode::TOO_MANY_REQUESTS
                             }) =>
                     {
-                        batch_throttles += 1;
-                        if batch_throttles >= 2 {
-                            batch_supported = false;
-                        } else {
-                            probe_only = true;
-                        }
+                        batch_supported = false;
                     }
                     Err(error) if attempt + 1 < attempts && retryable_transport(&error) => {}
                     Err(error) => return Err(error).context("Solana account batch"),
                 }
-            }
-            // Capability probes returned no state. Keep the required
-            // account-read attempts available after negotiation has completed.
-            if probe_only {
-                continue;
             }
             if !batch_supported {
                 // Each member passes shared adaptive admission. A bounded
@@ -172,19 +154,13 @@ impl Solana {
                 }
             }
             if let Some(replies) = replies {
-                let mut retry = false;
                 last_slots.clear();
                 for (index, reply) in pending.iter().copied().zip(replies) {
                     if let Some(error) = reply.get("error") {
                         let code = error["code"]
                             .as_i64()
                             .context("Missing account batch error code")?;
-                        if code == -32016 {
-                            retry = true;
-                            continue;
-                        }
-                        if code == 429 {
-                            retry = true;
+                        if matches!(code, -32016 | 429) {
                             continue;
                         }
                         // Never echo provider messages, which can contain credentials.
@@ -197,13 +173,10 @@ impl Solana {
                     last_slots.insert(slot);
                     parts.include(index, slot, part);
                 }
-                if batch_throttles >= 2 && !retry {
-                    // Valid individual replies confirm a usable request format,
-                    // independently of their returned observation slots.
-                    // Do not repeat rejected arrays on the next refresh.
-                    self.snapshot_batches.store(false, Ordering::Relaxed);
-                }
                 if let Some(snapshot) = parts.finish() {
+                    if !batch_supported {
+                        self.snapshot_batches.store(false, Ordering::Relaxed);
+                    }
                     return Ok(snapshot);
                 }
             }

@@ -3,9 +3,12 @@ use crypto_portfolio_tui::{
     config::{Config, TokenFilter},
 };
 use serde_json::{Value, json};
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    time::{Duration, Instant},
 };
 use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::method};
 
@@ -284,43 +287,99 @@ async fn explicit_array_rejections_are_cached_without_repeating_valid_individual
 }
 
 #[tokio::test]
-async fn repeated_batch_throttling_selects_individual_calls_and_only_failed_members_retry() {
+async fn first_batch_throttle_selects_individual_calls_for_the_session_after_success() {
+    let array_errors = (1..=3)
+        .map(|id| json!({"id":id,"error":{"code":429}}))
+        .collect::<Vec<_>>();
+    for (throttle, wait_seconds) in [
+        (
+            ResponseTemplate::new(429).insert_header("Retry-After", "2"),
+            2,
+        ),
+        (
+            ResponseTemplate::new(200).set_body_json(json!({"error":{"code":429}})),
+            1,
+        ),
+        (ResponseTemplate::new(200).set_body_json(array_errors), 1),
+    ] {
+        let cooldown = Duration::from_secs(wait_seconds);
+        let server = MockServer::start().await;
+        let arrays = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::new([
+            AtomicUsize::new(0),
+            AtomicUsize::new(0),
+            AtomicUsize::new(0),
+        ]);
+        let throttle_at = Mutex::new(None::<Instant>);
+        let (observed_arrays, observed_calls) = (arrays.clone(), calls.clone());
+        Mock::given(method("POST"))
+            .respond_with(move |request: &Request| {
+                let body: Value = request.body_json().unwrap();
+                if body.is_array() {
+                    observed_arrays.fetch_add(1, Ordering::SeqCst);
+                    *throttle_at.lock().unwrap() = Some(Instant::now());
+                    return throttle.clone();
+                }
+                assert!(throttle_at.lock().unwrap().unwrap().elapsed() >= cooldown);
+                let id = body["id"].as_u64().unwrap() as usize;
+                let call = observed_calls[id - 1].fetch_add(1, Ordering::SeqCst);
+                if id == 2 && call == 0 {
+                    return ResponseTemplate::new(429).insert_header("Retry-After", "1");
+                }
+                ResponseTemplate::new(200).set_body_json(part(&body, 200 + id as u64, 0))
+            })
+            .expect(8)
+            .mount(&server)
+            .await;
+        let reader = adapter(&server.uri());
+        let keys = keys(255);
+        let result = reader.account_snapshot(&keys, 100).await.unwrap();
+        assert_eq!(result["context"]["slotRange"], json!({"min":201,"max":203}));
+        assert_eq!(arrays.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            calls.each_ref().map(|count| count.load(Ordering::SeqCst)),
+            [1, 2, 1]
+        );
+
+        let result = reader.account_snapshot(&keys, 100).await.unwrap();
+        assert_eq!(result["context"]["slotRange"], json!({"min":201,"max":203}));
+        assert_eq!(arrays.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            calls.each_ref().map(|count| count.load(Ordering::SeqCst)),
+            [2, 3, 2]
+        );
+    }
+}
+
+#[tokio::test]
+async fn failed_individual_fallback_leaves_batching_available() {
     let server = MockServer::start().await;
-    let arrays = Arc::new(AtomicUsize::new(0));
-    let calls = Arc::new([
-        AtomicUsize::new(0),
-        AtomicUsize::new(0),
-        AtomicUsize::new(0),
-    ]);
-    let (a, c) = (arrays.clone(), calls.clone());
+    let arrays = AtomicUsize::new(0);
     Mock::given(method("POST"))
         .respond_with(move |request: &Request| {
             let body: Value = request.body_json().unwrap();
-            if body.is_array() {
-                a.fetch_add(1, Ordering::SeqCst);
+            let Some(entries) = body.as_array() else {
+                return ResponseTemplate::new(403);
+            };
+            if arrays.fetch_add(1, Ordering::SeqCst) == 0 {
                 return ResponseTemplate::new(429).insert_header("Retry-After", "1");
             }
-            let id = body["id"].as_u64().unwrap() as usize;
-            let call = c[id - 1].fetch_add(1, Ordering::SeqCst);
-            if id == 2 && call == 0 {
-                return ResponseTemplate::new(429).insert_header("Retry-After", "1");
-            }
-            ResponseTemplate::new(200).set_body_json(part(&body, 200 + id as u64, 0))
+            ResponseTemplate::new(200).set_body_json(
+                entries
+                    .iter()
+                    .map(|entry| part(entry, 220, 0))
+                    .collect::<Vec<_>>(),
+            )
         })
-        .expect(6)
         .mount(&server)
         .await;
     let reader = adapter(&server.uri());
-    let result = reader.account_snapshot(&keys(255), 100).await.unwrap();
-    assert_eq!(result["context"]["slotRange"], json!({"min":201,"max":203}));
-    assert_eq!(arrays.load(Ordering::SeqCst), 2);
-    assert_eq!(
-        calls
-            .iter()
-            .map(|n| n.load(Ordering::SeqCst))
-            .collect::<Vec<_>>(),
-        [1, 2, 1]
-    );
+    let keys = keys(255);
+    let error = reader.account_snapshot(&keys, 100).await.unwrap_err();
+    assert!(format!("{error:#}").contains("HTTP 403"));
+    let result = reader.account_snapshot(&keys, 100).await.unwrap();
+    assert_eq!(result["context"]["slot"], 220);
+    assert_eq!(reader.rpc_statistics().get("snapshot_batch"), Some(&2));
 }
 
 #[tokio::test]
