@@ -5,6 +5,9 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) const ETHEREUM_ROUTESCAN_API_URL: &str =
+    "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api";
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EvmConfig {
@@ -85,8 +88,7 @@ impl Default for EvmProtocolConfig {
             pendle_api_url: "https://api-v2.pendle.finance/core/v2/markets/all".into(),
             curve_positions_api_url: "https://prices.curve.finance/v1/liquidity/ethereum".into(),
             convex_api_url: "https://curve.convexfinance.com/api/curve/pools".into(),
-            routescan_api_url: "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api"
-                .into(),
+            routescan_api_url: ETHEREUM_ROUTESCAN_API_URL.into(),
             pendle_positions_api_url:
                 "https://api-v2.pendle.finance/core/v1/dashboard/positions/database".into(),
             aave: true,

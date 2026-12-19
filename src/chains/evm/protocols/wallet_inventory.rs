@@ -1,17 +1,32 @@
 //! Wallet token indexes supply candidate identities only. Quantities and
 //! receipt ownership are subsequently read from the canonical RPC block.
 use super::address;
-use crate::chains::evm::Evm;
+use crate::{chains::evm::Evm, config::evm::ETHEREUM_ROUTESCAN_API_URL};
 use alloy_primitives::Address;
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use std::{collections::BTreeSet, str::FromStr};
 
-const PAGE_SIZE: usize = 100;
+const ROUTESCAN_PAGE_SIZE: usize = 500;
+const CUSTOM_PAGE_SIZE: usize = 100;
 const MAX_TOKENS: usize = 50_000;
 
 impl Evm {
     pub(super) async fn bootstrap_wallet_inventory(&self, owner: &str) -> Result<BTreeSet<String>> {
+        let base = &self.config.protocols.routescan_api_url;
+        let page_size = if base == ETHEREUM_ROUTESCAN_API_URL {
+            ROUTESCAN_PAGE_SIZE
+        } else {
+            CUSTOM_PAGE_SIZE
+        };
+        self.read_wallet_inventory(owner, page_size).await
+    }
+
+    async fn read_wallet_inventory(
+        &self,
+        owner: &str,
+        page_size: usize,
+    ) -> Result<BTreeSet<String>> {
         let base = &self.config.protocols.routescan_api_url;
         let queue = self
             .http
@@ -19,7 +34,7 @@ impl Evm {
         let mut tokens = BTreeSet::new();
         // One extra empty page proves completion when exactly MAX_TOKENS
         // identities fill the last allowed page. No provider URLs are followed.
-        for page in 1..=MAX_TOKENS / PAGE_SIZE + 1 {
+        for page in 1..=MAX_TOKENS / page_size + 1 {
             let policy = queue.request("wallet inventory", Some("events"));
             let value = self
                 .http
@@ -29,14 +44,14 @@ impl Evm {
                         ("action", "addresstokenbalance".to_owned()),
                         ("address", owner.to_owned()),
                         ("page", page.to_string()),
-                        ("offset", PAGE_SIZE.to_string()),
+                        ("offset", page_size.to_string()),
                     ]),
                     Some(&policy),
                 )
                 .await
                 .context("Routescan wallet token inventory")?;
             let rows = inventory_rows(&value)?;
-            ensure!(rows.len() <= PAGE_SIZE, "Oversized wallet inventory page");
+            ensure!(rows.len() <= page_size, "Oversized wallet inventory page");
             for row in rows {
                 let token = Address::from_str(
                     row["TokenAddress"]
@@ -50,7 +65,7 @@ impl Evm {
                 );
                 ensure!(tokens.len() <= MAX_TOKENS, "Wallet inventory exceeds limit");
             }
-            if rows.len() < PAGE_SIZE {
+            if rows.len() < page_size {
                 return Ok(tokens);
             }
         }
@@ -127,6 +142,26 @@ mod tests {
             .unwrap();
         assert_eq!(tokens.len(), 225);
         assert!(tokens.contains(&format!("0x{:040x}", 225)));
+    }
+
+    #[tokio::test]
+    async fn larger_pages_keep_every_identity_and_require_a_terminal_page() {
+        let server = MockServer::start().await;
+        for (number, body) in [(1, page(1, 500)), (2, page(501, 500)), (3, page(1001, 0))] {
+            Mock::given(method("GET"))
+                .and(query_param("offset", "500"))
+                .and(query_param("page", number.to_string()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let tokens = adapter(&server.uri())
+            .read_wallet_inventory(OWNER, ROUTESCAN_PAGE_SIZE)
+            .await
+            .unwrap();
+        let expected = (1..=1000).map(|n| format!("0x{n:040x}")).collect();
+        assert_eq!(tokens, expected);
     }
 
     #[tokio::test]
