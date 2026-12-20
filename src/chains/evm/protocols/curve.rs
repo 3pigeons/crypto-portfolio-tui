@@ -12,7 +12,7 @@ use crate::chains::evm::{
 };
 use alloy_primitives::{Address, U256};
 use alloy_sol_types::sol;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use std::{
     collections::{BTreeMap, BTreeSet},
     str::FromStr,
@@ -30,15 +30,11 @@ sol! {
         function balances(int128 i) external view returns(uint256);
     }
     interface Gauge {
-        function integrate_fraction(address owner) external view returns(uint256);
-        function minter() external view returns(address);
         function claimable_tokens(address owner) external returns(uint256);
         function reward_count() external view returns(uint256);
         function reward_tokens(uint256 i) external view returns(address);
         function claimable_reward(address owner,address token) external view returns(uint256);
     }
-    interface Minter { function minted(address owner,address gauge) external view returns(uint256); }
-
 }
 
 fn optional(mut call: Call3) -> Call3 {
@@ -114,17 +110,21 @@ impl Evm {
                 self.filter.ignore.contains(&pool.lp) || self.filter.ignore.contains(&contract);
             output.positions.push(position);
         }
-        // Gauge CRV checkpoints are simulated inside eth_call; no transaction
-        // is submitted and only the returned quantity is retained.
-        calls.clear();
         let directory: BTreeMap<_, _> = pools
             .iter()
-            .filter_map(|p| p.gauge.as_ref().map(|g| (g.clone(), p)))
+            .filter_map(|p| p.gauge.as_ref().map(|g| (g, p)))
             .collect();
+        let wallets = self
+            .config
+            .wallets
+            .iter()
+            .map(|wallet| Address::from_str(&wallet.address))
+            .collect::<Result<Vec<_>, _>>()?;
+        let cold = discovery.curve_positions.is_none();
         let mut gauges = Vec::new();
-        let cold = discovery.curve_claims.is_none();
-        for (gauge, pool) in &directory {
-            for wallet in 0..self.config.wallets.len() {
+        calls.clear();
+        for (gauge, pool) in directory {
+            for (wallet, owner) in wallets.iter().copied().enumerate() {
                 let relevant = discovery
                     .curve_candidates
                     .get(wallet)
@@ -132,176 +132,141 @@ impl Evm {
                     || inventory[wallet].contains(gauge)
                     || activity[wallet].contracts.contains(gauge)
                     || discovery
-                        .curve_claims
+                        .curve_positions
                         .as_ref()
-                        .is_some_and(|claims| claims[wallet].contains(gauge));
+                        .is_some_and(|positions| positions[wallet].contains(gauge));
                 if relevant {
-                    gauges.push((wallet, gauge.clone(), pool.name.clone()));
+                    calls.push(optional(call(
+                        gauge,
+                        ERC20::balanceOfCall { wallet: owner },
+                    )?));
+                    gauges.push((wallet, gauge, pool));
                 }
             }
         }
-        for (wallet, gauge, _) in &gauges {
-            calls.push(optional(call(
-                gauge,
-                Gauge::integrate_fractionCall {
-                    owner: Address::from_str(&self.config.wallets[*wallet].address)?,
-                },
-            )?));
-            calls.push(optional(call(
-                gauge,
-                ERC20::balanceOfCall {
-                    wallet: Address::from_str(&self.config.wallets[*wallet].address)?,
-                },
-            )?));
-            calls.push(optional(call(gauge, Gauge::reward_countCall {})?));
-        }
-        let states = self.multicall(&calls, block).await?;
-        let mut extras = Vec::new();
-        let mut primary_calls = Vec::new();
-        let mut primary_queries = Vec::new();
-        let mut minter_queries = Vec::new();
-        let mut minter_calls = Vec::new();
-        let mut unknown_gauges = vec![BTreeSet::new(); self.config.wallets.len()];
-        calls.clear();
-        for ((wallet, gauge, name), values) in gauges.into_iter().zip(states.chunks_exact(3)) {
-            let owner = Address::from_str(&self.config.wallets[wallet].address)?;
-            let pool = directory[&gauge];
-            let shares = match decode::<ERC20::balanceOfCall>(&values[1]) {
+
+        let mut next_positions = vec![BTreeSet::new(); wallets.len()];
+        let mut funded = BTreeMap::new();
+        for ((wallet, gauge, pool), state) in
+            gauges.into_iter().zip(self.multicall(&calls, block).await?)
+        {
+            output.receipts.insert(gauge.clone());
+            let shares = match decode::<ERC20::balanceOfCall>(&state) {
                 Ok(shares) => shares,
                 Err(_) => {
                     ensure!(cold, "Curve gauge balance read failed at {gauge}");
-                    unknown_gauges[wallet].insert(gauge.clone());
+                    next_positions[wallet].insert(gauge.clone());
                     output.notices.push(format!("Curve gauge balance coverage unknown for wallet {} at {gauge}; retried next refresh", self.config.wallets[wallet].address));
-                    U256::ZERO
+                    continue;
                 }
             };
-            output.receipts.insert(gauge.clone());
-            if shares != U256::ZERO {
-                let mut position = ProtocolPosition::new(
+            if shares == U256::ZERO {
+                continue;
+            }
+            let mut position = ProtocolPosition::new(
+                wallet,
+                "Curve",
+                format!("{gauge}/gauge LP"),
+                format!("{} · gauge LP", pool.name),
+            );
+            position.add(&pool.lp, shares, "principal");
+            position.accounts = vec![gauge.clone(), pool.pool.clone()];
+            position.details = format!(
+                "Curve gauge LP · raw shares {shares}. Principal and rewards read at the same pinned block; underlying pool balances expanded recursively."
+            );
+            position.ignored =
+                self.filter.ignore.contains(&pool.lp) || self.filter.ignore.contains(gauge);
+            output.receipts.insert(pool.lp.clone());
+            output.positions.push(position);
+            next_positions[wallet].insert(gauge.clone());
+            funded
+                .entry(gauge)
+                .or_insert_with(Vec::new)
+                .push((wallet, pool));
+        }
+
+        // Simulate gauge checkpoints with eth_call for open positions.
+        let mut primary = Vec::new();
+        calls.clear();
+        for (gauge, positions) in &funded {
+            for (wallet, pool) in positions {
+                calls.push(call(
+                    gauge,
+                    Gauge::claimable_tokensCall {
+                        owner: wallets[*wallet],
+                    },
+                )?);
+                primary.push((*wallet, *gauge, *pool));
+            }
+        }
+        for gauge in funded.keys() {
+            calls.push(optional(call(gauge, Gauge::reward_countCall {})?));
+        }
+        let states = self.multicall(&calls, block).await?;
+        let (claims, counts) = states.split_at(primary.len());
+        for ((wallet, gauge, pool), state) in primary.into_iter().zip(claims) {
+            let amount = decode::<Gauge::claimable_tokensCall>(state)?;
+            if amount != U256::ZERO {
+                let mut reward = ProtocolPosition::new(
                     wallet,
                     "Curve",
-                    format!("{gauge}/gauge LP"),
-                    format!("{} · gauge LP", pool.name),
+                    format!("{gauge}/CRV"),
+                    format!("{} · CRV rewards", pool.name),
                 );
-                position.add(&pool.lp, shares, "principal");
-                position.accounts = vec![gauge.clone(), pool.pool.clone()];
-                position.details = format!(
-                    "Curve gauge LP · raw shares {shares}. Principal and rewards read at the same pinned block; underlying pool balances expanded recursively."
-                );
-                position.ignored =
-                    self.filter.ignore.contains(&pool.lp) || self.filter.ignore.contains(&gauge);
-                output.receipts.insert(pool.lp.clone());
-                output.positions.push(position);
+                reward.add(CRV, amount, "reward");
+                reward.accounts = vec![gauge.clone()];
+                output.positions.push(reward);
             }
-            if shares != U256::ZERO {
-                primary_calls.push(call(&gauge, Gauge::claimable_tokensCall { owner })?);
-                primary_queries.push((wallet, gauge.clone(), name, None));
-            } else if let Ok(fraction) = decode::<Gauge::integrate_fractionCall>(&values[0])
-                && fraction != U256::ZERO
-            {
-                minter_calls.push(call(&gauge, Gauge::minterCall {})?);
-                minter_queries.push((wallet, gauge.clone(), name, fraction));
-            }
-            let count = decode::<Gauge::reward_countCall>(&values[2]).unwrap_or_default();
+        }
+
+        let mut tokens = Vec::new();
+        calls.clear();
+        for (gauge, state) in funded.keys().zip(counts) {
+            let count = decode::<Gauge::reward_countCall>(state).unwrap_or_default();
             ensure!(
                 count <= U256::from(32),
                 "Curve gauge has too many reward tokens"
             );
             for i in 0..count.to::<usize>() {
-                calls.push(call(&gauge, Gauge::reward_tokensCall { i: U256::from(i) })?);
-                extras.push((wallet, gauge.clone(), i));
+                calls.push(call(gauge, Gauge::reward_tokensCall { i: U256::from(i) })?);
+                tokens.push((*gauge, i));
             }
         }
-        // Minter identity is only needed for a nonzero residual CRV integral.
-        // Querying it for every empty gauge wasted an entire bootstrap sweep.
-        for ((wallet, gauge, name, fraction), result) in minter_queries
-            .into_iter()
-            .zip(self.multicall(&minter_calls, block).await?)
-        {
-            let minter = decode::<Gauge::minterCall>(&result)?;
-            ensure!(
-                minter != Address::ZERO,
-                "Curve residual CRV claim has zero minter"
-            );
-            primary_calls.push(call(
-                &address(minter),
-                Minter::mintedCall {
-                    owner: Address::from_str(&self.config.wallets[wallet].address)?,
-                    gauge: Address::from_str(&gauge)?,
-                },
-            )?);
-            primary_queries.push((wallet, gauge, name, Some(fraction)));
-        }
-        for ((wallet, gauge, name, fraction), result) in primary_queries
-            .into_iter()
-            .zip(self.multicall(&primary_calls, block).await?)
-        {
-            let quantity = decode::<Gauge::claimable_tokensCall>(&result)?;
-            let earned = if let Some(fraction) = fraction {
-                fraction
-                    .checked_sub(quantity)
-                    .context("Curve minted CRV exceeds accrued integral")?
-            } else {
-                quantity
-            };
-            if earned != U256::ZERO {
-                let mut reward = ProtocolPosition::new(
-                    wallet,
-                    "Curve",
-                    format!("{gauge}/CRV"),
-                    format!("{name} · CRV rewards"),
-                );
-                reward.add(CRV, earned, "reward");
-                reward.accounts = vec![gauge];
-                output.positions.push(reward);
-            }
-        }
-        let mut tokens = Vec::new();
-        for ((wallet, gauge, i), result) in
-            extras.into_iter().zip(self.multicall(&calls, block).await?)
-        {
-            let token = decode::<Gauge::reward_tokensCall>(&result)?;
+        let states = self.multicall(&calls, block).await?;
+        let mut extra = Vec::new();
+        calls.clear();
+        for ((gauge, i), state) in tokens.into_iter().zip(states) {
+            let token = decode::<Gauge::reward_tokensCall>(&state)?;
             ensure!(token != Address::ZERO, "Zero Curve gauge reward token");
-            tokens.push((wallet, gauge, i, token));
-        }
-        let calls = tokens
-            .iter()
-            .map(|(wallet, gauge, _, token)| {
-                call(
+            for (wallet, _) in &funded[gauge] {
+                calls.push(call(
                     gauge,
                     Gauge::claimable_rewardCall {
-                        owner: Address::from_str(&self.config.wallets[*wallet].address)?,
-                        token: *token,
+                        owner: wallets[*wallet],
+                        token,
                     },
-                )
-            })
-            .collect::<Result<Vec<_>>>()?;
-        for ((wallet, gauge, i, token), result) in
-            tokens.into_iter().zip(self.multicall(&calls, block).await?)
+                )?);
+                extra.push((*wallet, gauge, i, token));
+            }
+        }
+        for ((wallet, gauge, i, token), state) in
+            extra.into_iter().zip(self.multicall(&calls, block).await?)
         {
-            let earned = decode::<Gauge::claimable_rewardCall>(&result)?;
-            if earned != U256::ZERO {
+            let amount = decode::<Gauge::claimable_rewardCall>(&state)?;
+            if amount != U256::ZERO {
                 let mut reward = ProtocolPosition::new(
                     wallet,
                     "Curve",
                     format!("{gauge}/extra/{i}"),
                     "Gauge rewards",
                 );
-                reward.add(address(token), earned, "reward");
-                reward.accounts = vec![gauge];
+                reward.add(address(token), amount, "reward");
+                reward.accounts = vec![gauge.clone()];
                 output.positions.push(reward);
             }
         }
-        let gauge_addresses: BTreeSet<_> = pools.iter().filter_map(|p| p.gauge.as_ref()).collect();
-        let mut claims = unknown_gauges;
-        for position in &output.positions {
-            for account in &position.accounts {
-                if gauge_addresses.contains(account) {
-                    claims[position.wallet].insert(account.clone());
-                }
-            }
-        }
-        discovery.curve_claims = Some(claims);
+
+        discovery.curve_positions = Some(next_positions);
         discovery.curve_candidates.clear();
         Ok(output)
     }

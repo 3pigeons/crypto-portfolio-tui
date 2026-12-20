@@ -133,7 +133,7 @@ others_below_percent = "1.0"
 # pendle_api_url = "https://api-v2.pendle.finance/core/v2/markets/all"
 # curve_positions_api_url = "https://prices.curve.finance/v1/liquidity/ethereum"
 # convex_api_url = "https://curve.convexfinance.com/api/curve/pools"
-# # Ethereum token/receipt identities and staking events use keyless Routescan.
+# # Ethereum token and receipt identities use keyless Routescan.
 # routescan_api_url = "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api"
 # pendle_positions_api_url = "https://api-v2.pendle.finance/core/v1/dashboard/positions/database"
 # aave = true

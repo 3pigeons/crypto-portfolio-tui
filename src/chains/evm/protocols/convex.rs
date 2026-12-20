@@ -1,8 +1,8 @@
-//! Convex pool identity, LP custody and residual reward claims at block B.
+//! Convex LP custody and rewards on open positions at the canonical block.
 use super::{ProtocolPosition, ProtocolRead, address, call, curve::CRV, decode};
 use crate::chains::evm::{
     Evm,
-    abi::{Call3, ERC20},
+    abi::ERC20,
     reconciliation::{SessionDiscovery, WalletActivity},
     rpc::Block,
 };
@@ -20,8 +20,7 @@ sol! {
         function poolInfo(uint256 pid) external view returns(address lptoken,address token,address gauge,address crvRewards,address stash,bool shutdown);
     }
     interface RewardPool {
-        function operator() external view returns(address);
-        function pid() external view returns(uint256);
+        function totalSupply() external view returns(uint256);
         function earned(address owner) external view returns(uint256);
         function rewardToken() external view returns(address);
         function extraRewardsLength() external view returns(uint256);
@@ -38,10 +37,11 @@ pub(crate) struct ConvexPool {
     pub extras: Vec<(String, Option<String>)>,
 }
 
-fn optional(mut call: Call3) -> Call3 {
-    call.allowFailure = true;
-    call
+pub(super) struct ConvexBootstrap {
+    pub pools: Vec<ConvexPool>,
+    pub stakes: Vec<BTreeMap<usize, U256>>,
 }
+
 impl Evm {
     async fn refresh_convex_candidates(
         &self,
@@ -98,59 +98,74 @@ impl Evm {
         Ok(())
     }
 
-    async fn identify_convex_reward_candidates(
+    pub(super) async fn bootstrap_convex_stakes(
         &self,
-        contracts: &[BTreeSet<String>],
-        candidates: &mut [BTreeSet<usize>],
-        pools: &mut Vec<ConvexPool>,
         block: &Block,
-    ) -> Result<()> {
-        let unique: BTreeSet<_> = contracts.iter().flatten().cloned().collect();
-        let mut calls = Vec::new();
-        for contract in &unique {
-            calls.push(optional(call(contract, RewardPool::operatorCall {})?));
-            calls.push(optional(call(contract, RewardPool::pidCall {})?));
+    ) -> Result<Option<ConvexBootstrap>> {
+        if !self.config.protocols.convex {
+            return Ok(None);
         }
-        let mut identified = BTreeMap::new();
-        for (contract, values) in unique
-            .into_iter()
-            .zip(self.multicall(&calls, block).await?.chunks_exact(2))
-        {
-            if decode::<RewardPool::operatorCall>(&values[0])
-                .ok()
-                .map(address)
-                .as_deref()
-                != Some(BOOSTER)
-            {
-                continue;
-            }
-            let Ok(pid) = decode::<RewardPool::pidCall>(&values[1]) else {
-                continue;
+        let (length, catalog) = {
+            let catalog = self.bootstrap_convex_catalog();
+            let length = async {
+                let calls = [call(BOOSTER, Booster::poolLengthCall {})?];
+                let result = self.multicall(&calls, block).await?;
+                let length = decode::<Booster::poolLengthCall>(&result[0])?;
+                ensure!(
+                    length <= U256::from(5000),
+                    "Convex pool count exceeds bound"
+                );
+                Ok::<_, anyhow::Error>(length.to::<usize>())
             };
-            if pid >= U256::from(5000) {
-                continue;
+            tokio::pin!(catalog, length);
+            // The API directory is a hint. The Booster can supply every pool
+            // itself, so an HTTP wait must not delay its canonical reads.
+            tokio::select! {
+                biased;
+                listed = &mut catalog => (length.await?, listed.ok()),
+                count = &mut length => (count?, None),
             }
-            identified.insert(contract, pid.to::<usize>());
-        }
-        self.refresh_convex_candidates(pools, &identified.values().copied().collect(), block)
+        };
+        let mut pools = catalog.map(|p| p.as_ref().clone()).unwrap_or_default();
+        pools.retain(|pool| pool.pid < length);
+        self.refresh_convex_candidates(&mut pools, &(0..length).collect(), block)
             .await?;
-        for (contract, pid) in identified {
-            // Convex also operates staking contracts outside its Curve LP
-            // pools. Only a canonical poolInfo reward address identifies LP
-            // custody; other Staked events must not become portfolio positions.
-            if !pools
+
+        // BaseRewardPool stake is not an ERC-20 holding. Only cold discovery
+        // enumerates it. Multiple wallets can share one supply check per pool.
+        let active_pools: Vec<_> = if self.config.wallets.len() > 1 {
+            let calls = pools
                 .iter()
-                .any(|pool| pool.pid == pid && pool.rewards == contract)
-            {
-                continue;
-            }
-            for (wallet, owned) in contracts.iter().enumerate() {
-                if owned.contains(&contract) {
-                    candidates[wallet].insert(pid);
+                .map(|pool| call(&pool.rewards, RewardPool::totalSupplyCall {}))
+                .collect::<Result<Vec<_>>>()?;
+            let supplies = self.multicall(&calls, block).await?;
+            let mut active = Vec::new();
+            for (pool, result) in pools.iter().zip(supplies) {
+                if decode::<RewardPool::totalSupplyCall>(&result)? != U256::ZERO {
+                    active.push(pool);
                 }
             }
+            active
+        } else {
+            pools.iter().collect()
+        };
+        let mut calls = Vec::new();
+        let mut reads = Vec::new();
+        for (wallet, entry) in self.config.wallets.iter().enumerate() {
+            let owner = Address::from_str(&entry.address)?;
+            for pool in &active_pools {
+                calls.push(call(&pool.rewards, ERC20::balanceOfCall { wallet: owner })?);
+                reads.push((wallet, pool.pid));
+            }
         }
-        Ok(())
+        let mut stakes = vec![BTreeMap::new(); self.config.wallets.len()];
+        for ((wallet, pid), result) in reads.into_iter().zip(self.multicall(&calls, block).await?) {
+            let staked = decode::<ERC20::balanceOfCall>(&result)?;
+            if staked != U256::ZERO {
+                stakes[wallet].insert(pid, staked);
+            }
+        }
+        Ok(Some(ConvexBootstrap { pools, stakes }))
     }
 
     pub(super) async fn read_convex(
@@ -158,12 +173,16 @@ impl Evm {
         block: &Block,
         discovery: &mut SessionDiscovery,
         activity: &[WalletActivity],
+        bootstrap_stakes: Option<&[BTreeMap<usize, U256>]>,
     ) -> Result<ProtocolRead> {
         let mut pools = discovery.convex_pools.clone();
         let mut candidates = discovery.convex_candidates.clone();
         candidates.resize_with(self.config.wallets.len(), BTreeSet::new);
         for (wallet, candidate) in candidates.iter_mut().enumerate() {
             candidate.extend(&activity[wallet].convex_pids);
+            if let Some(stakes) = bootstrap_stakes {
+                candidate.extend(stakes[wallet].keys());
+            }
             if let Some(previous) = &discovery.convex_positions {
                 candidate.extend(&previous[wallet]);
             }
@@ -179,48 +198,98 @@ impl Evm {
                 }
             }
         }
-        self.identify_convex_reward_candidates(
-            &discovery.convex_reward_candidates,
-            &mut candidates,
-            &mut pools,
-            block,
-        )
-        .await?;
         let selected_pids = candidates.iter().flatten().copied().collect();
         self.refresh_convex_candidates(&mut pools, &selected_pids, block)
             .await?;
-        let selected: Vec<Vec<usize>> = pools
+        let owners = self
+            .config
+            .wallets
             .iter()
-            .map(|pool| {
-                candidates
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(wallet, pids)| pids.contains(&pool.pid).then_some(wallet))
-                    .collect()
-            })
-            .collect();
-        let mut next_positions = vec![BTreeSet::new(); self.config.wallets.len()];
+            .map(|wallet| Address::from_str(&wallet.address))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut output = ProtocolRead::default();
+        let mut next_positions = vec![BTreeSet::new(); owners.len()];
         let mut calls = Vec::new();
-        for (pid, pool) in pools.iter().enumerate() {
-            if selected[pid].is_empty() {
+        let mut shares = Vec::new();
+        for (index, pool) in pools.iter().enumerate() {
+            output.receipts.insert(pool.deposit.clone());
+            output.receipts.insert(pool.rewards.clone());
+            for (wallet, _) in candidates
+                .iter()
+                .enumerate()
+                .filter(|(_, pids)| pids.contains(&pool.pid))
+            {
+                let owner = owners[wallet];
+                calls.push(call(&pool.deposit, ERC20::balanceOfCall { wallet: owner })?);
+                if bootstrap_stakes.is_none() {
+                    calls.push(call(&pool.rewards, ERC20::balanceOfCall { wallet: owner })?);
+                }
+                shares.push((index, wallet));
+            }
+        }
+        let states = self.multicall(&calls, block).await?;
+        let mut states = states.into_iter();
+        let mut funded = vec![Vec::new(); pools.len()];
+        for (index, wallet) in shares {
+            let pool = &pools[index];
+            let deposit = decode::<ERC20::balanceOfCall>(
+                &states.next().context("Missing Convex deposit shares")?,
+            )?;
+            let staked = if let Some(stakes) = bootstrap_stakes {
+                stakes[wallet].get(&pool.pid).copied().unwrap_or_default()
+            } else {
+                decode::<ERC20::balanceOfCall>(
+                    &states.next().context("Missing Convex staked shares")?,
+                )?
+            };
+            if deposit == U256::ZERO && staked == U256::ZERO {
+                continue;
+            }
+            let mut position = ProtocolPosition::new(
+                wallet,
+                "Convex",
+                format!("{}/LP", pool.pid),
+                format!("Pool {} · Curve LP", pool.pid),
+            );
+            position.add(&pool.lp, deposit, "deposit");
+            position.add(&pool.lp, staked, "staked LP");
+            position.accounts = vec![
+                BOOSTER.into(),
+                pool.deposit.clone(),
+                pool.rewards.clone(),
+                pool.lp.clone(),
+            ];
+            position.details = format!(
+                "Convex pool {} · deposit-token raw shares {deposit} · reward-pool staked raw shares {staked}. Each is a distinct LP claim. Current underlying Curve balances are expanded at the snapshot block.",
+                pool.pid
+            );
+            position.ignored =
+                self.filter.ignore.contains(&pool.lp) || self.filter.ignore.contains(&pool.deposit);
+            funded[index].push(wallet);
+            next_positions[wallet].insert(pool.pid);
+            output.positions.push(position);
+        }
+
+        calls.clear();
+        for (index, pool) in pools.iter().enumerate() {
+            if funded[index].is_empty() {
                 continue;
             }
             calls.push(call(&pool.rewards, RewardPool::extraRewardsLengthCall {})?);
-            for wallet in &selected[pid] {
-                let owner = Address::from_str(&self.config.wallets[*wallet].address)?;
-                calls.push(call(&pool.deposit, ERC20::balanceOfCall { wallet: owner })?);
-                calls.push(call(&pool.rewards, ERC20::balanceOfCall { wallet: owner })?);
-                calls.push(call(&pool.rewards, RewardPool::earnedCall { owner })?);
+            for wallet in &funded[index] {
+                calls.push(call(
+                    &pool.rewards,
+                    RewardPool::earnedCall {
+                        owner: owners[*wallet],
+                    },
+                )?);
             }
         }
         let mut states = self.multicall(&calls, block).await?.into_iter();
-        let mut output = ProtocolRead::default();
         calls.clear();
         let mut new_extras = Vec::new();
-        for (pid, pool) in pools.iter_mut().enumerate() {
-            output.receipts.insert(pool.deposit.clone());
-            output.receipts.insert(pool.rewards.clone());
-            if selected[pid].is_empty() {
+        for (index, pool) in pools.iter().enumerate() {
+            if funded[index].is_empty() {
                 continue;
             }
             let count = decode::<RewardPool::extraRewardsLengthCall>(
@@ -230,52 +299,19 @@ impl Evm {
                 count <= U256::from(32),
                 "Convex extra reward count exceeds bound"
             );
-            let count = count.to::<usize>();
-            // A cleared reward list no longer earns new rewards. Previously
-            // discovered pools still get checked for residual user claims.
-            for i in pool.extras.len()..count {
+            // An open position can still claim rewards from a previously listed contract.
+            for i in pool.extras.len()..count.to::<usize>() {
                 calls.push(call(
                     &pool.rewards,
                     RewardPool::extraRewardsCall { i: U256::from(i) },
                 )?);
-                new_extras.push((pid, i));
+                new_extras.push((index, i));
             }
-            for wallet in selected[pid].iter().copied() {
-                let deposit = decode::<ERC20::balanceOfCall>(
-                    &states.next().context("Missing Convex deposit shares")?,
-                )?;
-                let staked = decode::<ERC20::balanceOfCall>(
-                    &states.next().context("Missing Convex staked shares")?,
-                )?;
+            for wallet in funded[index].iter().copied() {
                 let earned = decode::<RewardPool::earnedCall>(
                     &states.next().context("Missing Convex CRV rewards")?,
                 )?;
-                let mut position = ProtocolPosition::new(
-                    wallet,
-                    "Convex",
-                    format!("{}/LP", pool.pid),
-                    format!("Pool {} · Curve LP", pool.pid),
-                );
-                position.add(&pool.lp, deposit, "deposit");
-                position.add(&pool.lp, staked, "staked LP");
-                position.accounts = vec![
-                    BOOSTER.into(),
-                    pool.deposit.clone(),
-                    pool.rewards.clone(),
-                    pool.lp.clone(),
-                ];
-                position.details = format!(
-                    "Convex pool {} · deposit-token raw shares {deposit} · reward-pool staked raw shares {staked}. Each is a distinct LP claim. Current underlying Curve balances are expanded at the snapshot block.",
-                    pool.pid
-                );
-                position.ignored = self.filter.ignore.contains(&pool.lp)
-                    || self.filter.ignore.contains(&pool.deposit);
-                if !position.legs.is_empty() {
-                    next_positions[wallet].insert(pool.pid);
-                    output.positions.push(position);
-                }
                 if earned != U256::ZERO {
-                    next_positions[wallet].insert(pool.pid);
                     let mut reward = ProtocolPosition::new(
                         wallet,
                         "Convex",
@@ -284,7 +320,7 @@ impl Evm {
                     );
                     reward.add(CRV, earned, "reward");
                     reward.accounts = vec![pool.rewards.clone()];
-                    reward.details="Claimable CRV at the snapshot block. CVX that would be minted on claim is excluded until minted; its cliff/cap-dependent amount can change with other claims.".into();
+                    reward.details = "Claimable CRV at the snapshot block. CVX that would be minted on claim is excluded until minted; its cliff/cap-dependent amount can change with other claims.".into();
                     output.positions.push(reward);
                 }
             }
@@ -309,11 +345,11 @@ impl Evm {
         let mut queries = Vec::new();
         for (pid, pool) in pools.iter().enumerate() {
             for (i, (contract, token)) in pool.extras.iter().enumerate() {
-                for wallet in selected[pid].iter().copied() {
+                for wallet in funded[pid].iter().copied() {
                     calls.push(call(
                         contract,
                         RewardPool::earnedCall {
-                            owner: Address::from_str(&self.config.wallets[wallet].address)?,
+                            owner: owners[wallet],
                         },
                     )?);
                     queries.push((wallet, pid, i, contract.clone(), token.clone()));
@@ -349,7 +385,6 @@ impl Evm {
             pools[pid].extras[i].1 = Some(address(token));
         }
         for (wallet, pid, i, contract, amount) in funded_rewards {
-            next_positions[wallet].insert(pools[pid].pid);
             let mut reward = ProtocolPosition::new(
                 wallet,
                 "Convex",
@@ -370,7 +405,6 @@ impl Evm {
         discovery.convex_pools = pools;
         discovery.convex_positions = Some(next_positions);
         discovery.convex_candidates.clear();
-        discovery.convex_reward_candidates.clear();
         Ok(output)
     }
 }
