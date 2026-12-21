@@ -469,7 +469,7 @@ fn settings_register_lighter_validate_bounds_and_reject_case_insensitive_duplica
 }
 
 #[tokio::test]
-async fn live_view_shows_api_state_local_timer_and_filters_the_graph_to_lighter() {
+async fn live_view_shows_balance_age_and_filters_the_graph_to_lighter() {
     let fixture = Fixture::new().await;
     let adapter = fixture.adapter();
     let mut portfolio = Portfolio::default();
@@ -509,8 +509,8 @@ async fn live_view_shows_api_state_local_timer_and_filters_the_graph_to_lighter(
         .iter()
         .map(|c| c.symbol())
         .collect::<String>();
-    assert!(text.contains("timer UTC"));
-    assert!(text.contains("balances API state"));
+    assert!(text.contains("data "));
+    assert!(text.contains("Due"));
     assert!(text.contains("Account #10"));
     assert!(text.contains("$4320.00"));
     assert!(!text.contains("head block"));

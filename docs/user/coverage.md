@@ -59,7 +59,7 @@ For an enabled Morpho reader, an explicit unsupported-chain API response before 
 
 Direct Uniswap v3 positions include supported principal, fees and owed tokens. V4 discovery may require a configured NFT indexer on some chains. Per-wallet `uniswap_v4_nft_ids` can supply identity hints. Exact current count and canonical-block ownership must prove a complete inventory; stale hints do not add holdings. A held claim can remain unpriced when a complete ID set cannot be established. Custom-hook v4 positions remain unpriced even when core components are visible. Uniswap v2 requires explicitly configured canonical pair addresses; automatic pair discovery is not included. Aerodrome is not integrated on Base.
 
-V4 inventory accepts Blockscout v2 bases and native Routescan bases ending in `/v2/network/mainnet/evm/<chain-id>`. Avalanche defaults to the keyless native base `https://api.routescan.io/v2/network/mainnet/evm/43114`; a compatible indexer can override it. These APIs supply IDs only. Current NFT count, ownership and financial state are validated through RPC; API prices and quantities are ignored.
+V4 inventory accepts Blockscout v2 bases and native Routescan bases ending in `/v2/network/mainnet/evm/<chain-id>`. Ethereum and Avalanche default to keyless native Routescan inventory. A compatible indexer can override the default. These APIs supply IDs only. Current NFT count, ownership and financial state are validated through RPC; API prices and quantities are ignored.
 
 GMX on Arbitrum and Avalanche covers v2 GM pool tokens and GLV shares. It does not cover v1 positions or perpetual trading positions. Supported pool receipts are replaced with their pool value to avoid counting both receipt and underlying exposure.
 

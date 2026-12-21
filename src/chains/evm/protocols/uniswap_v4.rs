@@ -415,7 +415,6 @@ impl Evm {
     /// The indexer supplies IDs only. Unique IDs + matching on-chain count +
     /// same-block ownerOf checks prove completeness without trusting its balances.
     async fn discover_v4_ids(&self, wallet: &str, expected: usize) -> Result<Vec<U256>> {
-        let manager = self.network.v4_manager();
         let base = self
             .config
             .protocols
@@ -425,6 +424,35 @@ impl Evm {
         if inventory::is_routescan(base, self.network.chain_id()) {
             return self.discover_routescan_v4_ids(base, wallet, expected).await;
         }
+        use crate::config::evm::{ETHEREUM_LEGACY_V4_INDEXER_URL, ETHEREUM_V4_INDEXER_URL};
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let legacy = self.network == crate::chains::evm::network::Network::Ethereum
+            && base.trim_end_matches('/') == ETHEREUM_LEGACY_V4_INDEXER_URL;
+        let denied = &self.bootstrap_state.legacy_v4_indexer_denied;
+        if !legacy || !denied.load(Relaxed) {
+            match self
+                .discover_blockscout_v4_ids(base, wallet, expected)
+                .await
+            {
+                Err(error) if legacy && indexer_access_denied(&error) => {
+                    denied.store(true, Relaxed)
+                }
+                result => return result,
+            }
+        }
+        self.discover_routescan_v4_ids(ETHEREUM_V4_INDEXER_URL, wallet, expected)
+            .await
+            .context("Ethereum v4 discovery via Routescan after Blockscout denied access")
+    }
+
+    async fn discover_blockscout_v4_ids(
+        &self,
+        base: &str,
+        wallet: &str,
+        expected: usize,
+    ) -> Result<Vec<U256>> {
+        let manager = self.network.v4_manager();
         let endpoint = format!("{}/tokens/{manager}/instances", base.trim_end_matches('/'));
         let mut ids = BTreeSet::new();
         let mut cursor: Option<String> = None;
@@ -489,5 +517,40 @@ impl Evm {
             cursor = Some(value.to_string());
         }
         anyhow::bail!("Uniswap v4 NFT discovery exceeded 100 pages")
+    }
+}
+
+fn indexer_access_denied(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<crate::http::HttpStatusError>()
+        .is_some_and(|status| {
+            matches!(
+                status.0,
+                reqwest::StatusCode::UNAUTHORIZED
+                    | reqwest::StatusCode::FORBIDDEN
+                    | reqwest::StatusCode::PAYMENT_REQUIRED
+            )
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::indexer_access_denied;
+    use crate::http::HttpStatusError;
+    use reqwest::StatusCode;
+
+    #[test]
+    fn legacy_indexer_switches_only_on_an_explicit_access_denial() {
+        for (status, should_switch) in [
+            (StatusCode::FORBIDDEN, true),
+            (StatusCode::PAYMENT_REQUIRED, true),
+            (StatusCode::UNAUTHORIZED, true),
+            (StatusCode::TOO_MANY_REQUESTS, false),
+            (StatusCode::BAD_GATEWAY, false),
+        ] {
+            let error = anyhow::Error::new(HttpStatusError(status)).context("NFT discovery");
+            assert_eq!(indexer_access_denied(&error), should_switch);
+        }
+        assert!(!indexer_access_denied(&anyhow::anyhow!("invalid page")));
     }
 }

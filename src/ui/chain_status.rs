@@ -105,59 +105,61 @@ fn abbreviation(chain: &str) -> String {
     }
     .to_uppercase()
 }
-fn value(value: Option<u64>) -> String {
-    value.map(|v| v.to_string()).unwrap_or_else(|| "…".into())
-}
 fn uses_local_timer(chain: &str) -> bool {
     matches!(chain, "lighter" | "bitcoin")
 }
-fn cursor_value(chain: &str, cursor: Option<u64>) -> String {
-    if uses_local_timer(chain) {
-        return cursor
-            .and_then(|n| i64::try_from(n).ok())
-            .and_then(|n| Timestamp::from_second(n).ok())
-            .map(|at| at.strftime("%H:%M:%S").to_string())
-            .unwrap_or_else(|| "…".into());
+fn duration_label(seconds: u64) -> String {
+    match seconds {
+        0..=59 => format!("{seconds}s"),
+        60..=3599 => format!("{}m {}s", seconds / 60, seconds % 60),
+        3600..=86399 => format!("{}h {}m", seconds / 3600, seconds / 60 % 60),
+        _ => format!("{}d {}h", seconds / 86400, seconds / 3600 % 24),
     }
-    value(cursor)
 }
-fn age(status: &ChainStatus, now: Timestamp) -> String {
-    status
-        .last_head_at
-        .map(|at| format!("{}s", (now - at).as_secs().max(0)))
-        .unwrap_or_else(|| "—".into())
+
+fn ago(at: Timestamp, now: Timestamp) -> String {
+    format!("{} ago", duration_label((now - at).as_secs().max(0) as u64))
 }
-fn balances(portfolio: &Portfolio, chain: &str, status: &ChainStatus) -> String {
-    if let Some(cursor) = status.snapshot_cursor {
-        return cursor.to_string();
+
+fn balance_age(oldest: Option<Timestamp>, now: Timestamp) -> String {
+    oldest.map_or_else(|| "No data".into(), |at| ago(at, now))
+}
+
+fn next_refresh(chain: &str, status: &ChainStatus, health: Health, now: Timestamp) -> String {
+    if health == Health::Paused {
+        return "Paused".into();
     }
-    let mut slots = portfolio
-        .sources
-        .values()
-        .filter(|source| source.chain == chain)
-        .filter_map(|source| source.state_cursor);
-    if slots
-        .next()
-        .is_some_and(|first| slots.any(|other| other != first))
-    {
-        "mixed/cached".into()
-    } else if portfolio
-        .sources
-        .values()
-        .any(|source| source.chain == chain)
-    {
-        if chain == "solana"
-            && portfolio
-                .sources
-                .values()
-                .any(|source| source.chain == chain && source.source == "Wallet")
-        {
-            "RPC batches".into()
-        } else {
-            "API state".into()
-        }
+    if status.refreshing {
+        return "Refreshing".into();
+    }
+    let Some(head) = status.cursor else {
+        return "Waiting".into();
+    };
+    let retry = health == Health::Failed;
+    let cursor = if uses_local_timer(chain) {
+        now.as_second().max(0) as u64
     } else {
-        "…".into()
+        head
+    };
+    let remaining = status
+        .next_refresh_cursor
+        .map_or(0, |next| next.saturating_sub(cursor));
+    if remaining == 0 {
+        return if retry { "Retry due" } else { "Due" }.into();
+    }
+    let interval = if uses_local_timer(chain) {
+        duration_label(remaining)
+    } else {
+        let unit = cursor_unit(chain);
+        format!(
+            "{remaining} {unit}{}",
+            if remaining == 1 { "" } else { "s" }
+        )
+    };
+    if retry {
+        format!("Retry in {interval}")
+    } else {
+        format!("In {interval}")
     }
 }
 
@@ -165,28 +167,27 @@ pub fn header_line(portfolio: &Portfolio, selected: Option<&str>, width: u16) ->
     if let Some((chain, status)) = selected.and_then(|chain| portfolio.chains.get_key_value(chain))
     {
         let h = health(portfolio, chain, status);
+        let now = Timestamp::now();
+        let oldest = portfolio
+            .sources
+            .values()
+            .filter(|source| &source.chain == chain)
+            .map(|source| source.fetched_at)
+            .min();
+        let head = status
+            .cursor
+            .filter(|_| !uses_local_timer(chain))
+            .map(|cursor| format!("head {} {cursor} · ", cursor_unit(chain)))
+            .unwrap_or_default();
+        let data = oldest.map_or_else(|| "No data".into(), |at| format!("data {}", ago(at, now)));
         return Line::from(vec![
             Span::styled(
                 format!(" {} {} ", chain, h.symbol()),
                 Style::default().fg(h.color()),
             ),
             Span::raw(format!(
-                "{} {} {} · balances {} · next {} · {} {} · i: status",
-                if uses_local_timer(chain) {
-                    "timer"
-                } else {
-                    "head"
-                },
-                cursor_unit(chain),
-                cursor_value(chain, status.cursor),
-                balances(portfolio, chain, status),
-                cursor_value(chain, status.next_refresh_cursor),
-                if uses_local_timer(chain) {
-                    "timer"
-                } else {
-                    "head"
-                },
-                age(status, Timestamp::now())
+                "{head}{data} · {} · i: status",
+                next_refresh(chain, status, h, now)
             )),
         ]);
     }
@@ -279,9 +280,17 @@ pub(super) fn draw(frame: &mut Frame, portfolio: &Portfolio, view: &mut View) {
         view.status_table.select(Some(selected));
         let now = Timestamp::now();
         let compact = inner.width < 90;
+        let mut oldest_by_chain = std::collections::BTreeMap::new();
+        for source in portfolio.sources.values() {
+            let oldest = oldest_by_chain
+                .entry(source.chain.as_str())
+                .or_insert(source.fetched_at);
+            *oldest = (*oldest).min(source.fetched_at);
+        }
         let rows = portfolio.chains.iter().map(|(chain, status)| {
             let h = health(portfolio, chain, status);
-            Row::new(vec![
+            let issue_count = issues.chain_count(chain);
+            let mut cells = vec![
                 Cell::from(if compact {
                     abbreviation(chain)
                 } else {
@@ -293,53 +302,66 @@ pub(super) fn draw(frame: &mut Frame, portfolio: &Portfolio, view: &mut View) {
                     format!("{} {}", h.symbol(), h.label())
                 })
                 .style(Style::default().fg(h.color())),
-                Cell::from(match issues.chain_count(chain) {
-                    0 => "—".into(),
-                    n => n.to_string(),
-                })
-                .style(Style::default().fg(if issues.chain_count(chain) > 0 {
-                    Color::Yellow
+                Cell::from(if issue_count == 0 {
+                    "—".into()
                 } else {
+                    issue_count.to_string()
+                })
+                .style(Style::default().fg(if issue_count == 0 {
                     Color::DarkGray
+                } else {
+                    Color::Yellow
                 })),
-                Cell::from(cursor_value(chain, status.cursor)),
-                Cell::from(balances(portfolio, chain, status)),
-                Cell::from(cursor_value(chain, status.next_refresh_cursor)),
-                Cell::from(age(status, now)),
-            ])
+                Cell::from(balance_age(
+                    oldest_by_chain.get(chain.as_str()).copied(),
+                    now,
+                )),
+                Cell::from(next_refresh(chain, status, h, now)),
+            ];
+            if !compact {
+                cells.push(Cell::from(if uses_local_timer(chain) {
+                    "—".into()
+                } else {
+                    status
+                        .last_head_at
+                        .map_or_else(|| "—".into(), |at| ago(at, now))
+                }));
+            }
+            Row::new(cells)
         });
-        let constraints = if compact {
-            vec![
-                Constraint::Length(6),
-                Constraint::Length(1),
-                Constraint::Length(3),
-                Constraint::Length(11),
-                Constraint::Length(12),
-                Constraint::Length(11),
-                Constraint::Length(6),
-            ]
+        let (constraints, headings) = if compact {
+            (
+                vec![
+                    Constraint::Length(6),
+                    Constraint::Length(1),
+                    Constraint::Length(3),
+                    Constraint::Length(12),
+                    Constraint::Min(9),
+                ],
+                vec!["chain", "", "!", "data age", "next refresh"],
+            )
         } else {
-            vec![
-                Constraint::Length(11),
-                Constraint::Length(12),
-                Constraint::Length(6),
-                Constraint::Fill(1),
-                Constraint::Fill(1),
-                Constraint::Fill(1),
-                Constraint::Length(8),
-            ]
+            (
+                vec![
+                    Constraint::Length(11),
+                    Constraint::Length(12),
+                    Constraint::Length(6),
+                    Constraint::Length(15),
+                    Constraint::Length(22),
+                    Constraint::Length(14),
+                ],
+                vec![
+                    "chain",
+                    "status",
+                    "issues",
+                    "data age",
+                    "next refresh",
+                    "head seen",
+                ],
+            )
         };
         let table = Table::new(rows, constraints)
-            .header(
-                Row::new(if compact {
-                    ["chain", "", "!", "head", "balances", "next", "age"]
-                } else {
-                    [
-                        "chain", "status", "issues", "head", "balances", "next", "head age",
-                    ]
-                })
-                .bold(),
-            )
+            .header(Row::new(headings).bold())
             .row_highlight_style(Style::default().bg(Color::DarkGray))
             .highlight_symbol("› ");
         frame.render_stateful_widget(table, chunks[1], &mut view.status_table);
@@ -354,12 +376,7 @@ pub(super) fn draw(frame: &mut Frame, portfolio: &Portfolio, view: &mut View) {
             .flat_map(|s| &s.positions)
             .filter(|p| p.accepted() && p.net_usd.is_none())
             .count();
-        let oldest = sources
-            .iter()
-            .map(|s| s.fetched_at)
-            .min()
-            .map(|at| format!("{}s ago", (now - at).as_secs().max(0)))
-            .unwrap_or_else(|| "not available".into());
+        let oldest = oldest_by_chain.get(chain.as_str()).copied();
         let mut details = vec![format!(
             "{chain} · {} · {unpriced} unpriced",
             health(portfolio, chain, status).label()
@@ -394,23 +411,36 @@ pub(super) fn draw(frame: &mut Frame, portfolio: &Portfolio, view: &mut View) {
             details.extend(diagnostics);
         }
         details.extend(issues.coverage_details(chain));
-        details.extend([
-            String::new(),
-            format!(
-                "{} {} {} · balances {} · next {} · head age {}",
-                if uses_local_timer(chain) {
-                    "Local timer"
-                } else {
-                    "Head"
-                },
-                cursor_unit(chain),
-                cursor_value(chain, status.cursor),
-                balances(portfolio, chain, status),
-                cursor_value(chain, status.next_refresh_cursor),
-                age(status, now)
+        details.push(String::new());
+        if !uses_local_timer(chain) {
+            details.push(match status.cursor {
+                Some(head) => {
+                    let seen = status
+                        .last_head_at
+                        .map(|at| format!(" · seen {}", ago(at, now)))
+                        .unwrap_or_default();
+                    format!("Head {} {head}{seen}", cursor_unit(chain))
+                }
+                None => "Waiting for the first head observation".into(),
+            });
+        }
+        details.push(format!(
+            "{} · {} sources · {}",
+            oldest.map_or_else(
+                || "No balances collected yet".into(),
+                |at| format!("Oldest balance data {}", ago(at, now))
             ),
-            format!("Oldest source: {oldest} · {} sources", sources.len()),
-        ]);
+            sources.len(),
+            next_refresh(chain, status, health(portfolio, chain, status), now)
+        ));
+        if let Some(cursor) = status.snapshot_cursor {
+            details.push(format!(
+                "On-chain balances at {} {cursor}",
+                cursor_unit(chain)
+            ));
+        } else if chain == "solana" && sources.iter().any(|source| source.source == "Wallet") {
+            details.push("On-chain balances span multiple slots".into());
+        }
         if health(portfolio, chain, status) == Health::Stale {
             details.push(
                 "Head passed the next refresh by at least one additional refresh interval.".into(),

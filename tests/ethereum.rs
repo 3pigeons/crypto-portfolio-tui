@@ -519,6 +519,9 @@ async fn ethereum_and_solana_aggregate_with_independent_config_and_visible_chain
     let mut portfolio = crypto_portfolio_tui::demo::portfolio();
     assert!(portfolio.apply_batch("ethereum", ethereum.read_sources(300).await));
     assert_eq!(portfolio.total(), Decimal::new(486505, 1));
+    let status = portfolio.chains.get_mut("ethereum").unwrap();
+    status.cursor = Some(305);
+    status.next_refresh_cursor = Some(310);
     portfolio.sample();
     let mut view = crypto_portfolio_tui::ui::View {
         chain: Some("ethereum".into()),
@@ -545,8 +548,8 @@ async fn ethereum_and_solana_aggregate_with_independent_config_and_visible_chain
         .iter()
         .map(|cell| cell.symbol())
         .collect::<String>();
-    assert!(text.contains("head block"));
-    assert!(text.contains("balances 300"));
+    assert!(text.contains("head block 305"));
+    assert!(text.contains("data ") && text.contains("In 5 blocks"));
     assert!(
         crypto_portfolio_tui::ui::chain_status::header_line(&portfolio, Some("solana"), 160)
             .to_string()

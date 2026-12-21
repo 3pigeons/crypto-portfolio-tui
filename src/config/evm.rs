@@ -5,6 +5,10 @@ use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) const ETHEREUM_V4_INDEXER_URL: &str =
+    "https://api.routescan.io/v2/network/mainnet/evm/1";
+pub(crate) const ETHEREUM_LEGACY_V4_INDEXER_URL: &str = "https://eth.blockscout.com/api/v2";
+
 pub(crate) const ETHEREUM_ROUTESCAN_API_URL: &str =
     "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api";
 
@@ -104,7 +108,7 @@ impl Default for EvmProtocolConfig {
             ],
             uniswap_v3: true,
             uniswap_v4: true,
-            uniswap_v4_indexer_url: Some("https://eth.blockscout.com/api/v2".into()),
+            uniswap_v4_indexer_url: Some(ETHEREUM_V4_INDEXER_URL.into()),
             uniswap_v2_pairs: Vec::new(),
             compound_v3: true,
             compound_markets: vec!["usdc".into(), "weth".into(), "usdt".into()],

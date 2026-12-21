@@ -143,7 +143,7 @@ others_below_percent = "1.0"
 # Optional on any supported EVM chain; identities only, RPC proves complete ownership:
 # uniswap_v4_nft_ids = { "0xYOUR_40_HEX_CHARACTER_ADDRESS" = ["123", "456"] }
 # # Token-ID discovery only; ownership/count/liquidity/fees are checked on-chain.
-# uniswap_v4_indexer_url = "https://eth.blockscout.com/api/v2"
+# uniswap_v4_indexer_url = "https://api.routescan.io/v2/network/mainnet/evm/1"
 # # Canonical Uniswap v2 pair contracts to inspect for wallet-held LP shares.
 # uniswap_v2_pairs = []
 # compound_v3 = true
