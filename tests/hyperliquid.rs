@@ -254,7 +254,7 @@ async fn classic_equity_counts_total_spot_once_and_excludes_perp_notional_and_du
         .iter()
         .map(|c| c.symbol())
         .collect::<String>();
-    assert!(screen.contains("API state"));
+    assert!(screen.contains("data "));
     assert!(screen.contains("HYPE"));
 }
 

@@ -22,7 +22,7 @@ const CHAINS: &[&str] = &[
 ];
 
 #[test]
-fn bitcoin_status_uses_local_time_and_api_state_without_a_block_claim() {
+fn bitcoin_status_shows_data_age_and_refresh_countdown_without_a_block_claim() {
     let mut p = portfolio();
     let mut source = p.sources.values().next().unwrap().clone();
     source.chain = "bitcoin".into();
@@ -44,7 +44,10 @@ fn bitcoin_status_uses_local_time_and_api_state_without_a_block_claim() {
     );
     p.sources.insert("bitcoin/wallet/Spot".into(), source);
     let header = chain_status::header_line(&p, Some("bitcoin"), 160).to_string();
-    assert!(header.contains("API state"), "{header}");
+    assert!(
+        header.contains("data ") && header.contains("In "),
+        "{header}"
+    );
     let mut view = View {
         chain: Some("bitcoin".into()),
         ..Default::default()
@@ -52,7 +55,10 @@ fn bitcoin_status_uses_local_time_and_api_state_without_a_block_claim() {
     view.toggle_status(&p);
     let (lines, _) = render(&p, &mut view, 140, 36);
     let text = lines.join("\n");
-    assert!(text.contains("Local timer UTC"), "{text}");
+    assert!(
+        text.contains("next refresh") && text.contains("Oldest balance data"),
+        "{text}"
+    );
     assert!(!text.contains("Head block"));
 }
 fn portfolio() -> Portfolio {
@@ -199,7 +205,7 @@ fn health_handles_initial_failures_refreshes_overdue_cadences_and_api_sources() 
     );
     p.chains.insert("hyperliquid".into(), api);
     let line = chain_status::header_line(&p, Some("hyperliquid"), 160).to_string();
-    assert!(line.contains("API state"));
+    assert!(line.contains("data ") && line.contains("In 60 blocks"));
 }
 #[test]
 fn strip_colors_match_health_and_narrow_headers_keep_the_status_hint() {
@@ -241,7 +247,7 @@ fn selected_chain_shows_its_details_and_status_modal_preserves_live_filters_and_
     let (lines, _) = render(&p, &mut v, 160, 44);
     assert!(lines[2].contains("solana"));
     assert!(lines[2].contains("head slot"));
-    assert!(lines[2].contains("next 500000108"));
+    assert!(lines[2].contains("In 60 slots"));
     // Rendering clamps a nonexistent position selection; use a real wallet row
     // to check that opening/closing the status panel changes no live selection.
     v.focus = Focus::Wallet;
@@ -264,7 +270,39 @@ fn selected_chain_shows_its_details_and_status_modal_preserves_live_filters_and_
     assert_eq!(v.details_scroll, 8);
 }
 #[test]
-fn status_panel_scrolls_chains_and_errors_and_exposes_api_and_missing_head_states() {
+fn advancing_head_does_not_look_like_a_failed_chains_balance_snapshot() {
+    let mut p = portfolio();
+    p.sources.retain(|_, source| source.chain != "ethereum");
+    let status = p.chains.get_mut("ethereum").unwrap();
+    status.snapshot_cursor = None;
+    status.next_refresh_cursor = status.cursor.map(|head| head + 1);
+    p.errors.insert(
+        "ethereum/initial".into(),
+        "Waiting for first refresh".into(),
+    );
+    p.errors.insert(
+        "ethereum/snapshot".into(),
+        "Upstream HTTP 403 Forbidden".into(),
+    );
+    let mut v = View::default();
+    v.toggle_status(&p);
+    let (lines, _) = render(&p, &mut v, 150, 48);
+    let row = lines
+        .iter()
+        .find(|line| line.contains("ethereum") && line.contains("failed"))
+        .unwrap();
+    assert!(
+        row.contains("No data") && row.contains("Retry in 1 block"),
+        "{row}"
+    );
+    let text = lines.join("\n");
+    assert!(text.contains("1 issues"));
+    assert!(!text.contains("Waiting for first refresh"));
+    assert!(text.contains("No balances collected yet"));
+}
+
+#[test]
+fn status_panel_scrolls_chains_and_errors_with_missing_head_age() {
     let mut p = portfolio();
     p.chains.get_mut("hyperliquid").unwrap().snapshot_cursor = None;
     p.chains.get_mut("hyperliquid").unwrap().last_head_at = None;
@@ -279,7 +317,7 @@ fn status_panel_scrolls_chains_and_errors_and_exposes_api_and_missing_head_state
     v.toggle_status(&p);
     let (lines, _) = render(&p, &mut v, 70, 23);
     let text = lines.join("\n");
-    assert!(text.contains("API state"));
+    assert!(text.contains("data age"));
     assert!(text.contains("failed"));
     assert!(text.contains('—'));
     assert!(text.contains("hyperliquid · failed"));
@@ -782,7 +820,7 @@ fn independent_solana_slots_are_coverage_information_without_recurring_issues() 
     let text = render(&p, &mut view, 184, 80).0.join("\n");
     assert!(text.contains("Coverage (partial):"));
     assert!(text.contains("not an atomic chain snapshot"));
-    assert!(text.contains("RPC batches"));
+    assert!(text.contains("On-chain balances span multiple slots"));
     assert!(text.contains("No issues."));
     assert!(!text.contains("Source notice"));
     assert!(p.incomplete());

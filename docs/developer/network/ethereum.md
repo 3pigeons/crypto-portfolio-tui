@@ -17,8 +17,10 @@ Public defaults are listed below. `chains.ethereum.rpc_url`, its `rpc_url_env` o
 | Pendle wallet | `GET` | `https://api-v2.pendle.finance/core/v1/dashboard/positions/database/{wallet}?filterUsd=0` | Initial/incomplete wallet market/SY identities. |
 | Convex directory | `GET` | `https://curve.convexfinance.com/api/curve/pools` | Optional pool identity hints. The canonical Booster reads proceed as soon as the pool count is available. |
 | Routescan holdings | `GET` | `https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?module=account&action=addresstokenbalance&address={wallet}&page={page}&offset={size}` | Initial or incomplete token and receipt identities. Sequential pages until a short page. Indexed quantities, decimals and prices are ignored. |
-| Uniswap v4 NFT inventory | `GET` | `https://eth.blockscout.com/api/v2/tokens/0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e/instances?holder_address_hash={wallet}` | Conditional nonzero custody; continuation adds unique_token. |
+| Uniswap v4 NFT inventory | `GET` | `https://api.routescan.io/v2/network/mainnet/evm/1/address/{wallet}/erc721-holdings?limit=100` | Conditional nonzero custody. Filter by position manager and follow only opaque pagination cursors until the canonical count is met. |
 | DefiLlama prices | `GET` | `https://coins.llama.fi/prices/current/{comma-separated-ids}` | Up to two concurrent chunks of 50. Native ETH: coingecko:ethereum; ERC-20: ethereum:{contract}. |
+
+The former public Ethereum Blockscout URL can still appear in existing configs. If it denies access, the reader uses Routescan for the rest of the session. Custom indexer URLs keep their configured behavior.
 
 Complete [configured v4 NFT identity hints](README.md#configured-v4-identity-hints) skip inventory HTTP calls after canonical count/ownership proof. Incomplete hints retain the existing indexer or unknown-custody path.
 
@@ -120,7 +122,7 @@ All rows below use `POST` to the configured RPC endpoint, with `eth_call` wrappi
 | Shared vaults | Selected receipt shares and asset identity → conversions. Maple manager/withdrawal-manager identity → escrow/manual claims → impairment-aware values. Spark withdrawal intents and Maple queues are checked even when wallet shares are zero. | [Vaults and static deployments](../../../src/chains/evm/protocols/vaults.rs) |
 | Uniswap v3 | Position manager factory/count → `tokenOfOwnerByIndex` → NFT ownership/position → canonical pool → slot, ticks and fee growth. | [Uniswap deployments and reader](../../../src/chains/evm/protocols/uniswap.rs) |
 | Uniswap v2 | Explicit configured pairs only → factory/token/reserve/supply/accounting checks. No global pair scan. | [Uniswap reader](../../../src/chains/evm/protocols/uniswap.rs) |
-| Uniswap v4 | Manager/pool-manager/count → Blockscout IDs if needed → NFT ownership/configuration → StateView pool/ticks/fee-growth state. | [V4 reader and contracts](../../../src/chains/evm/protocols/uniswap_v4.rs) |
+| Uniswap v4 | Manager/pool-manager/count → indexed IDs if needed → NFT ownership/configuration → StateView pool/ticks/fee-growth state. | [V4 reader and contracts](../../../src/chains/evm/protocols/uniswap_v4.rs) |
 | Curve | Wallet LP and gauge candidates → current balances → claimable rewards for positive gauge balances. Receipt expansion reads pool accounting for relevant LPs. | [Curve reader](../../../src/chains/evm/protocols/curve.rs) |
 | Convex | Bootstrap uses Booster `poolLength` and `poolInfo`, then reward-pool stake balances. Indexed deposit receipts and wallet activity select further pools. Read claimable rewards and current extra reward identities for open pools. | [Convex reader](../../../src/chains/evm/protocols/convex.rs) |
 | Pendle | Wallet-relevant market/PT/YT/SY identities, including closed markets → market/SY accounting, principal/yield and reward claims. | [Pendle reader](../../../src/chains/evm/protocols/pendle.rs) |

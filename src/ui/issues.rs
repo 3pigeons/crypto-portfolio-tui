@@ -98,6 +98,14 @@ impl Issues {
     pub fn collect(portfolio: &Portfolio) -> Self {
         let mut groups = BTreeMap::new();
         let mut coverage_notes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let failed: BTreeSet<_> = portfolio
+            .errors
+            .keys()
+            .filter_map(|key| {
+                let (chain, detail) = key.split_once('/')?;
+                (detail != "initial").then_some(chain)
+            })
+            .collect();
         for (key, message) in &portfolio.errors {
             let prefix = key.split('/').next().unwrap_or(key);
             let chain = portfolio
@@ -111,6 +119,12 @@ impl Issues {
                         .find(|s| s.chain == prefix)
                         .map(|s| s.chain.clone())
                 });
+            let waiting = chain
+                .as_ref()
+                .is_some_and(|c| key == &format!("{c}/initial"));
+            if waiting && failed.contains(prefix) {
+                continue;
+            }
             let source = portfolio.sources.values().find(|s| {
                 chain.as_deref() == Some(&s.chain)
                     && (key == &format!("{}/{}", s.chain, s.wallet)
@@ -121,9 +135,6 @@ impl Issues {
                 || chain.as_ref().map_or("Application", |_| "Chain").into(),
                 |s| s.label.clone(),
             );
-            let waiting = chain
-                .as_ref()
-                .is_some_and(|c| key == &format!("{c}/initial"));
             let cause = if waiting {
                 Cause::Waiting
             } else {

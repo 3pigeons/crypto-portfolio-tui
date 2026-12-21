@@ -54,6 +54,10 @@ fn one_address_selects_explicit_chains_with_their_own_defaults() {
         ethereum.protocols.routescan_api_url,
         "https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api"
     );
+    assert_eq!(
+        ethereum.protocols.uniswap_v4_indexer_url.as_deref(),
+        Some("https://api.routescan.io/v2/network/mainnet/evm/1")
+    );
 }
 
 #[test]

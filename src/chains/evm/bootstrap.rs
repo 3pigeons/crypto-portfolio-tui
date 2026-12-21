@@ -16,6 +16,7 @@ pub(super) struct BootstrapState {
     pub morpho_inventory_seen: std::sync::atomic::AtomicBool,
     pub registry: OnceCell<Arc<Registry>>,
     pub mainnet: OnceCell<()>,
+    pub legacy_v4_indexer_denied: std::sync::atomic::AtomicBool,
     pub curve: OnceCell<Arc<Vec<super::protocols::discovery::CurvePool>>>,
     pub pendle: OnceCell<Arc<Vec<super::protocols::discovery::PendleMarket>>>,
     pub convex: OnceCell<Arc<Vec<super::protocols::convex::ConvexPool>>>,
