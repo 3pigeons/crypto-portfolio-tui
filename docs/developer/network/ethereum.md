@@ -15,9 +15,8 @@ Public defaults are listed below. `chains.ethereum.rpc_url`, its `rpc_url_env` o
 | Pendle directory | `GET` | `https://api-v2.pendle.finance/core/v2/markets/all?chainId=1&limit=100&skip={offset}` | Sequential catalog pages; starts in bootstrap and is session-cached. |
 | Curve wallet | `GET` | `https://prices.curve.finance/v1/liquidity/ethereum/{wallet}/positions` | Initial/incomplete wallet pool identities. |
 | Pendle wallet | `GET` | `https://api-v2.pendle.finance/core/v1/dashboard/positions/database/{wallet}?filterUsd=0` | Initial/incomplete wallet market/SY identities. |
-| Convex directory | `GET` | `https://curve.convexfinance.com/api/curve/pools` | Session PID/receipt/reward identities; starts with wallet hints. |
-| Routescan holdings | `GET` | `https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?module=account&action=addresstokenbalance&address={wallet}&page={page}&offset=100` | Default initial/incomplete token and receipt identities. Sequential pages until a short page; shares admission with event discovery. Indexed quantities/decimals/prices are ignored. |
-| Routescan | `GET` | `https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?module=logs&action=getLogs&fromBlock={from}&toBlock={to}&topic0={event}&topic1={owner}&topic0_1_opr=and&page={page}&offset=1000` | Wallet Staked and Deposit identities use balanced ranges of at most 16 million blocks covering genesis through B. Booster Deposited requests use 0–B and also pass address=0xf403c135812408bfbe8713b5a23a04b3d48aae31. Event types overlap; up to two ranges per type overlap, with sequential pages within each range. All event requests share a paced endpoint queue. |
+| Convex directory | `GET` | `https://curve.convexfinance.com/api/curve/pools` | Optional pool identity hints. The canonical Booster reads proceed as soon as the pool count is available. |
+| Routescan holdings | `GET` | `https://api.routescan.io/v2/network/mainnet/evm/1/etherscan/api?module=account&action=addresstokenbalance&address={wallet}&page={page}&offset={size}` | Initial or incomplete token and receipt identities. Sequential pages until a short page. Indexed quantities, decimals and prices are ignored. |
 | Uniswap v4 NFT inventory | `GET` | `https://eth.blockscout.com/api/v2/tokens/0xbd216513d74c8cf14cf4747e6aaa6420ff64ee9e/instances?holder_address_hash={wallet}` | Conditional nonzero custody; continuation adds unique_token. |
 | DefiLlama prices | `GET` | `https://coins.llama.fi/prices/current/{comma-separated-ids}` | Up to two concurrent chunks of 50. Native ETH: coingecko:ethereum; ERC-20: ethereum:{contract}. |
 
@@ -25,13 +24,12 @@ Complete [configured v4 NFT identity hints](README.md#configured-v4-identity-hin
 
 All protocol contract reads use the same configured RPC URL. Protocol websites are not balance endpoints. Discovery APIs supply identities; RPC supplies quantities and conversions. USD reference prices are separate.
 
-`protocols.routescan_api_url` selects the Etherscan-compatible endpoint for token identities and staking history. Each page must be a valid successful list or an explicit empty result. Duplicate/zero/invalid identities, oversized pages, missing lists and more than 50,000 identities reject the inventory. Pagination does not follow provider-supplied URLs. A partial sequence never certifies discovery as complete. Only successfully completed identities join the candidate set; canonical on-chain reads determine current quantities. The [Routescan Data API](https://docs.routescan.io/plans-and-limits/rate-limits) has shared per-IP/key quotas for holdings and events; no application-specific rate table is added.
+`protocols.routescan_api_url` selects the Etherscan-compatible endpoint for token and receipt identities. Token inventory requests use pages of 500 on the default Routescan endpoint and 100 on configured alternatives. Each page must be a valid successful list or an explicit empty result. Duplicate, zero or invalid identities, oversized pages, missing lists and more than 50,000 identities reject the inventory. A partial sequence never certifies discovery as complete. Canonical on-chain reads determine current quantities. [Routescan rate limits](https://docs.routescan.io/plans-and-limits/rate-limits).
 
 The default public RPC can reject older pinned state with HTTP 403 when archive access requires authentication. Long discovery or admission waits can age the selected block beyond the provider's recent-state allowance. These denials are permanent request failures, not overload feedback: the snapshot is retained and no mixed-block quantities are published. Access policy depends on the configured provider; the application does not assume a fixed recent-state window.
 
 The canonical Morpho Blue singleton is `0xbbbbbbbbbb9cc5e90e3b3af64bdaf62c37eeffcb`, as published in [Morpho's deployment manifest](https://github.com/morpho-org/blue-points-subgraph/blob/main/subgraph.yaml). Market IDs resolve against this contract before current balances and accrued interest are used.
 
-Each staking event type retains a work cap of 25 HTTP requests across its ranges and pages. All event types, adapter instances and native Routescan NFT inventory on the same provider origin share an adapter concurrency ceiling of five and the ordinary adaptive HTTP controller. There are no separate event-request timeouts, acquisition deadlines or API rate tables. Every range must finish before discovery is complete. Explicit `status: "0"` responses with `No logs found`/`No records found` and an empty result array are valid empty pages. Transport failures, malformed pages, repeated events and events outside their requested range remain incomplete-discovery reports. No catalog-wide balance scan is used as a fallback.
 
 ## RPC methods
 
@@ -61,6 +59,7 @@ Worker starts
           |       each follows its own discovery/quantity dependencies
           +-- Morpho wallet API -> factory/market/account reads (if enabled)
           +-- Curve/Pendle catalogs + wallet identity APIs
+          +-- Convex Booster pool directory -> reward-pool stake balances
                   |
       Join independent reader identities, catalogs and wallet hints
                   |
@@ -81,23 +80,7 @@ Worker starts
       Commit discovery checkpoint + publish chain snapshot
 ```
 
-Wallet event history in the wallet identity API branch (enabled event types only):
-
-```text
-One wallet, selected block B
-    +-- Token inventory: page 1 -> page 2 -> ... -> short page
-    +-- Staked ---+-- range 1: page 1 -> page 2 -> ... --+
-    |            +-- range 2: page 1 -> page 2 -> ... --+-- join all ranges
-    +-- Deposit --+-- range 1: page 1 -> page 2 -> ... --+
-    |            +-- range 2: page 1 -> page 2 -> ... --+-- join all ranges
-    +-- Booster Deposited: 0..B, page 1 -> page 2 -> ...
-    |
-    +-- join inventory + event types -> validate identities -> wallet hints
-
-At most two active ranges per event type; later ranges reuse those slots.
-Holdings and events share a ceiling of five and adaptive provider admission.
-Wallets are visited in order; inventory and events overlap within each wallet.
-```
+Curve and Pendle use wallet hints to select relevant protocol contracts. Convex reads its canonical Booster pool count and pool identities before checking reward-pool principal. Mainnet reward-pool stakes do not appear as ERC-20 holdings. For multiple wallets, a single supply read per pool excludes pools with zero stake before checking wallet balances. Only open Curve and Convex positions trigger reward reads. Recurring wallet-topic RPC logs still discover new activity.
 
 ## Flow implementation map
 
@@ -110,7 +93,7 @@ Dependency execution and endpoint admission use [shared scheduling](../schedulin
 | Catalogs | [evm/mod.rs](../../../src/chains/evm/mod.rs), [discovery.rs](../../../src/chains/evm/protocols/discovery.rs) | Enabled Curve/Pendle catalogs start with network/registry bootstrap and reuse the same cells during refresh. |
 | Protocol read rounds | [batched.rs](../../../src/chains/evm/protocols/batched.rs), [readers.rs](../../../src/chains/evm/protocols/readers.rs), [claims.rs](../../../src/chains/evm/protocols/claims.rs) | Enabled independent readers share canonical rounds; API waits do not block ready RPC calls. Wallet identities join before dependent receipt claims. |
 | Wallet hints | [wallet_discovery.rs](../../../src/chains/evm/protocols/wallet_discovery.rs), [wallet_indexes.rs](../../../src/chains/evm/protocols/wallet_indexes.rs) | Ethereum wallet APIs or chain-specific local candidates. |
-| Wallet token inventory | [wallet_inventory.rs](../../../src/chains/evm/protocols/wallet_inventory.rs) | Paginated Routescan identities; joins wallet events before dependent receipt reads. |
+| Wallet token inventory | [wallet_inventory.rs](../../../src/chains/evm/protocols/wallet_inventory.rs) | Paginated Routescan identities feed the dependent ERC-20 receipt reads. |
 | Morpho | [morpho.rs](../../../src/chains/evm/protocols/morpho.rs) | Up to four wallet HTTP requests concurrently, then owner/ID/factory/market checks. |
 | Quantities/metadata | [collection](../../../src/chains/evm/refresh/collect.rs) | Protocol quantities precede wallet balances, avoiding receipt double counting; metadata follows known holdings/legs. |
 | RPC/Multicall | [rpc.rs](../../../src/chains/evm/rpc.rs) | Serial chunks, pinned hash and in-batch context guards. |
@@ -138,8 +121,8 @@ All rows below use `POST` to the configured RPC endpoint, with `eth_call` wrappi
 | Uniswap v3 | Position manager factory/count → `tokenOfOwnerByIndex` → NFT ownership/position → canonical pool → slot, ticks and fee growth. | [Uniswap deployments and reader](../../../src/chains/evm/protocols/uniswap.rs) |
 | Uniswap v2 | Explicit configured pairs only → factory/token/reserve/supply/accounting checks. No global pair scan. | [Uniswap reader](../../../src/chains/evm/protocols/uniswap.rs) |
 | Uniswap v4 | Manager/pool-manager/count → Blockscout IDs if needed → NFT ownership/configuration → StateView pool/ticks/fee-growth state. | [V4 reader and contracts](../../../src/chains/evm/protocols/uniswap_v4.rs) |
-| Curve | Wallet-relevant LP/gauge candidates → canonical pool/gauge state, balances, reward identities and accrued claims. Receipt expansion reads pool accounting for relevant LPs. | [Curve reader](../../../src/chains/evm/protocols/curve.rs) |
-| Convex | Candidate PID or reward-contract operator/PID → canonical Booster pool mapping → deposit/reward custody and extra rewards. Relevant reward directories are checked for additions. | [Convex reader in curve.rs](../../../src/chains/evm/protocols/curve.rs) |
+| Curve | Wallet LP and gauge candidates → current balances → claimable rewards for positive gauge balances. Receipt expansion reads pool accounting for relevant LPs. | [Curve reader](../../../src/chains/evm/protocols/curve.rs) |
+| Convex | Bootstrap uses Booster `poolLength` and `poolInfo`, then reward-pool stake balances. Indexed deposit receipts and wallet activity select further pools. Read claimable rewards and current extra reward identities for open pools. | [Convex reader](../../../src/chains/evm/protocols/convex.rs) |
 | Pendle | Wallet-relevant market/PT/YT/SY identities, including closed markets → market/SY accounting, principal/yield and reward claims. | [Pendle reader](../../../src/chains/evm/protocols/pendle.rs) |
 | Token metadata | ERC-20 `decimals`, plus `symbol` where needed; deduplicated across wallets and protocol legs. | [Metadata reader](../../../src/chains/evm/refresh/mod.rs) |
 

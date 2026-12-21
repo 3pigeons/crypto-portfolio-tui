@@ -1,12 +1,11 @@
 //! Wallet indexes supply identities only. RPC remains authoritative for every
-//! balance and claim. Index errors report incomplete discovery without a full scan.
+//! balance and claim. Index errors report incomplete discovery.
 use super::{
     address,
-    convex::ConvexPool,
     discovery::{CurvePool, PendleMarket},
     wallet_indexes::WalletIndex,
 };
-use crate::chains::evm::{Evm, bootstrap::Registry, reconciliation::SessionDiscovery, rpc::Block};
+use crate::chains::evm::{Evm, bootstrap::Registry, reconciliation::SessionDiscovery};
 use alloy_primitives::Address;
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -17,7 +16,6 @@ pub(super) struct WalletHints {
     curve: Vec<Option<Value>>,
     pendle: Vec<Option<Value>>,
     wallets: Vec<WalletIndex>,
-    convex: Option<std::result::Result<Vec<ConvexPool>, String>>,
     attempted: bool,
 }
 
@@ -125,11 +123,7 @@ fn curve_tokens(value: &Value, pools: &[CurvePool], limit: usize) -> Result<BTre
 }
 
 impl Evm {
-    pub(super) async fn bootstrap_wallet_hints(
-        &self,
-        needed: bool,
-        block: &Block,
-    ) -> Result<WalletHints> {
+    pub(super) async fn bootstrap_wallet_hints(&self, needed: bool) -> Result<WalletHints> {
         if !needed {
             return Ok(WalletHints::default());
         }
@@ -185,30 +179,16 @@ impl Evm {
                 .collect();
             crate::scheduling::ordered(4, requests).await
         };
-        let convex = async {
-            if self.config.protocols.convex {
-                Some(
-                    self.bootstrap_convex_catalog()
-                        .await
-                        .map(|v| v.as_ref().clone())
-                        .map_err(|e| format!("{e:#}")),
-                )
-            } else {
-                None
-            }
-        };
-        let (curve, pendle, wallets, convex) = crate::scheduling::settle4(
+        let (curve, pendle, wallets) = crate::scheduling::settle3(
             ("Curve wallet hints", fetch(true)),
             ("Pendle wallet hints", fetch(false)),
-            ("wallet token hints", self.bootstrap_wallet_indexes(block)),
-            ("Convex wallet hints", convex),
+            ("wallet token hints", self.bootstrap_wallet_indexes()),
         )
         .await;
         Ok(WalletHints {
             curve,
             pendle,
             wallets,
-            convex,
             attempted: true,
         })
     }
@@ -234,18 +214,7 @@ impl Evm {
             .resize(candidates.len(), false);
         discovery.curve_candidates = vec![BTreeSet::new(); candidates.len()];
         discovery.convex_candidates = vec![BTreeSet::new(); candidates.len()];
-        discovery.convex_reward_candidates = vec![BTreeSet::new(); candidates.len()];
         discovery.pendle_indexed_tokens = vec![BTreeSet::new(); candidates.len()];
-        if let Some(convex) = hints.convex {
-            match convex {
-                Ok(pools) => for pool in pools {
-                    if !discovery.convex_pools.iter().any(|old| old.pid == pool.pid) {
-                        discovery.convex_pools.push(pool);
-                    }
-                },
-                Err(_) => discovery.discovery_notices.push("Convex discovery incomplete: pool identity API unavailable or inconsistent; no catalog-wide scan was performed".into()),
-            }
-        }
         let all_pendle: BTreeSet<_> = pendles
             .iter()
             .flat_map(|m| [m.market.clone(), m.pt.clone(), m.yt.clone(), m.sy.clone()])
@@ -263,26 +232,20 @@ impl Evm {
                 discovery
                     .discovery_notices
                     .extend(index.notices.iter().cloned());
-                discovery.convex_candidates[wallet].extend(index.convex_pids.iter().copied());
             }
             if self.config.protocols.curve {
                 match hints.curve.get(wallet).and_then(Option::as_ref)
                     .and_then(|v| curve_tokens(v, curves, self.config.protocols.max_positions_per_wallet).ok()) {
                     Some(indexed) => known.extend(indexed),
-                    // The Curve endpoint is supplementary: token inventory and
-                    // staking history independently cover our supported custody.
-                    None if hints.wallets.get(wallet).is_some_and(|index| index.notices.is_empty()) => {},
-                    None => discovery.discovery_notices.push(format!("Curve discovery incomplete for {}: wallet positions API unavailable or inconsistent; using indexed receipts and staking history", self.config.wallets[wallet].address)),
+                    // Older gauges do not issue a transferable ERC-20 receipt.
+                    None => discovery.discovery_notices.push(format!("Curve discovery incomplete for {}: wallet positions API unavailable or inconsistent; using indexed receipts", self.config.wallets[wallet].address)),
                 }
                 for pool in curves {
                     let touched = known.contains(&pool.lp)
-                        || pool.gauge.as_ref().is_some_and(|gauge| {
-                            known.contains(gauge)
-                                || hints
-                                    .wallets
-                                    .get(wallet)
-                                    .is_some_and(|index| index.staking_contracts.contains(gauge))
-                        });
+                        || pool
+                            .gauge
+                            .as_ref()
+                            .is_some_and(|gauge| known.contains(gauge));
                     if touched {
                         tokens.insert(pool.lp.clone());
                         discovery.curve_candidates[wallet].extend(pool.gauge.iter().cloned());
@@ -290,28 +253,8 @@ impl Evm {
                 }
             }
             if self.config.protocols.convex {
-                if let Some(index) = hints.wallets.get(wallet) {
-                    discovery.convex_reward_candidates[wallet].extend(
-                        index
-                            .staked_contracts
-                            .iter()
-                            .filter(|contract| {
-                                !discovery
-                                    .convex_pools
-                                    .iter()
-                                    .any(|pool| &pool.rewards == *contract)
-                            })
-                            .cloned(),
-                    );
-                }
                 for pool in &discovery.convex_pools {
-                    if known.contains(&pool.deposit)
-                        || known.contains(&pool.rewards)
-                        || hints
-                            .wallets
-                            .get(wallet)
-                            .is_some_and(|index| index.staking_contracts.contains(&pool.rewards))
-                    {
+                    if known.contains(&pool.deposit) {
                         discovery.convex_candidates[wallet].insert(pool.pid);
                     }
                 }

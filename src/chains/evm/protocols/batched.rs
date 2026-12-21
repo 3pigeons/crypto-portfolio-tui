@@ -49,13 +49,21 @@ impl Evm {
         let needed = discovery.receipts.is_none() || discovery.retry_wallet_discovery;
         // Catalog/index waits do not prevent the driver from dispatching ready
         // protocol reads. Identity changes join before dependent receipt claims.
-        let ((mut result, mut vaults), (curves, pendles), hints) = scheduling::parallel3(
+        let convex_cold = discovery.convex_positions.is_none();
+        let ((mut result, mut vaults), (curves, pendles), hints, convex) = scheduling::parallel4(
             (
                 "independent readers",
                 self.read_independent_protocols(block, registry, discovery, activity),
             ),
             ("protocol catalogs", self.read_protocol_catalogs()),
-            ("wallet hints", self.bootstrap_wallet_hints(needed, block)),
+            ("wallet hints", self.bootstrap_wallet_hints(needed)),
+            ("Convex bootstrap", async {
+                if convex_cold {
+                    self.bootstrap_convex_stakes(block).await
+                } else {
+                    Ok(None)
+                }
+            }),
         )
         .await?;
         let mut contracts = BTreeSet::new();
@@ -72,6 +80,10 @@ impl Evm {
                 ]);
             }
         }
+        let bootstrap_stakes = convex.map(|initial| {
+            discovery.convex_pools = initial.pools;
+            initial.stakes
+        });
         let candidates = self.resolve_wallet_hints(hints, &curves, &pendles, registry, discovery);
         let (inventory, notices) = self
             .discover_wallet_contracts(&contracts, block, discovery, activity, &candidates)
@@ -86,6 +98,7 @@ impl Evm {
                     vaults: &vaults,
                     curves: &curves,
                     inventory: &inventory,
+                    convex_stakes: bootstrap_stakes.as_deref(),
                 },
             )
             .await?,

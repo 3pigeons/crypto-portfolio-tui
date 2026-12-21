@@ -6,8 +6,8 @@ use crypto_portfolio_tui::{
         abi::{CallResult, ERC20, MULTICALL, Multicall3},
         protocols::{
             aave::{self, DataProvider, LendingPool, ReserveToken},
-            convex::{self, Booster, RewardPool},
-            curve::{self, Gauge, LegacyPool, Minter, Pool},
+            convex::{Booster, RewardPool},
+            curve::{self, Gauge, LegacyPool, Pool},
             fluid::{self, DexTokens},
             fluid_abi::*,
             morpho::{self, Blue, FactoryV1, FactoryV2, Irm, MarketParams, MarketState},
@@ -132,10 +132,10 @@ struct State {
     index_outage: AtomicBool,
     empty_convex_catalog: AtomicBool,
     unused_reads: AtomicUsize,
-    history_calls: AtomicUsize,
-    empty_history_status: AtomicBool,
     curve_hint_down: AtomicBool,
     unrelated_stake: AtomicBool,
+    convex_deposit_only: AtomicBool,
+    convex_stake_reads: AtomicUsize,
     omit_vault_receipts: AtomicBool,
     vault_share_reads: AtomicUsize,
 }
@@ -178,10 +178,10 @@ impl Fixture {
             index_outage: AtomicBool::new(false),
             empty_convex_catalog: AtomicBool::new(false),
             unused_reads: AtomicUsize::new(0),
-            history_calls: AtomicUsize::new(0),
-            empty_history_status: AtomicBool::new(false),
             curve_hint_down: AtomicBool::new(false),
             unrelated_stake: AtomicBool::new(false),
+            convex_deposit_only: AtomicBool::new(false),
+            convex_stake_reads: AtomicUsize::new(0),
             omit_vault_receipts: AtomicBool::new(false),
             vault_share_reads: AtomicUsize::new(0),
         });
@@ -280,25 +280,13 @@ impl Fixture {
                 tokens.extend([A,B].into_iter().map(|address|json!({"TokenAddress":address})));
                 ResponseTemplate::new(200).set_body_json(json!({"status":"1","message":"OK","result":tokens}))
             }).mount(&server).await;
-        let observed = state.clone();
-        Mock::given(method("GET")).and(path("/history")).and(wiremock::matchers::query_param("module", "logs")).respond_with(move |r:&Request| {
-            observed.history_calls.fetch_add(1, Ordering::SeqCst);
-            if observed.index_outage.load(Ordering::SeqCst) {return ResponseTemplate::new(500);}
-            let params: std::collections::BTreeMap<_,_> = r.url.query_pairs().collect();
-            let topic = params["topic0"].as_ref();
-            let event = if observed.mode == Mode::Curve {"Deposit(address,uint256)"} else {"Staked(address,uint256)"};
-            let mut logs = if !observed.empty.load(Ordering::SeqCst) && topic == format!("{:#x}",keccak256(event)) {
-                vec![json!({"address":if observed.mode==Mode::Curve {GAUGE}else{REWARDS},"topics":[topic,format!("{:#x}",addr(OWNER).into_word())],"blockNumber":"0x100","blockHash":format!("0x{:064x}",256),"logIndex":"0x0"})]
-            } else {vec![]};
-            if observed.unrelated_stake.load(Ordering::SeqCst) && topic == format!("{:#x}",keccak256("Staked(address,uint256)")) {
-                logs.push(json!({"address":EXTRA,"topics":[topic,format!("{:#x}",addr(OWNER).into_word())],"blockNumber":"0x100","blockHash":format!("0x{:064x}",256),"logIndex":"0x1"}));
-            }
-            if logs.is_empty() && observed.empty_history_status.load(Ordering::SeqCst) {
-                ResponseTemplate::new(200).set_body_json(json!({"status":"0","message":"No logs found","result":[]}))
-            } else {
-                ResponseTemplate::new(200).set_body_json(json!({"status":"1","message":"OK","result":logs}))
-            }
-        }).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/history"))
+            .and(wiremock::matchers::query_param("module", "logs"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&server)
+            .await;
         let observed = state.clone();
         Mock::given(method("GET")).and(path("/convex")).respond_with(move|_: &Request| {
             if observed.index_outage.load(Ordering::SeqCst) {return ResponseTemplate::new(500);}
@@ -406,6 +394,8 @@ fn rpc(request: &Request, state: &State) -> ResponseTemplate {
                 .unwrap();
                 let (contract, event) = if state.mode == Mode::Curve {
                     (GAUGE, "Deposit(address,uint256)")
+                } else if state.unrelated_stake.load(Ordering::SeqCst) {
+                    (EXTRA, "Staked(address,uint256)")
                 } else {
                     (REWARDS, "Staked(address,uint256)")
                 };
@@ -540,7 +530,13 @@ fn balance(target: &str, state: &State) -> u64 {
         }
         (Mode::Curve, GAUGE) => 50,
         (Mode::Convex, DEPOSIT) => 20,
-        (Mode::Convex, REWARDS) => 30,
+        (Mode::Convex, REWARDS) => {
+            if state.convex_deposit_only.load(Ordering::SeqCst) {
+                0
+            } else {
+                30
+            }
+        }
         _ => 0,
     }
 }
@@ -967,7 +963,6 @@ fn curve_response(
     success: &mut bool,
 ) -> Vec<u8> {
     if selector == Booster::poolLengthCall::SELECTOR {
-        state.unused_reads.fetch_add(1, Ordering::SeqCst);
         return enc::<Booster::poolLengthCall>(U256::from(1));
     }
     if selector == Booster::poolInfoCall::SELECTOR {
@@ -985,12 +980,6 @@ fn curve_response(
             stash: Address::ZERO,
             shutdown: false,
         });
-    }
-    if selector == RewardPool::operatorCall::SELECTOR {
-        return enc::<RewardPool::operatorCall>(addr(convex::BOOSTER));
-    }
-    if selector == RewardPool::pidCall::SELECTOR {
-        return enc::<RewardPool::pidCall>(U256::ZERO);
     }
     if selector == RewardPool::extraRewardsLengthCall::SELECTOR {
         return enc::<RewardPool::extraRewardsLengthCall>(U256::from(1));
@@ -1057,21 +1046,6 @@ fn curve_response(
             },
         ));
     }
-    if selector == Gauge::integrate_fractionCall::SELECTOR {
-        return enc::<Gauge::integrate_fractionCall>(U256::from(
-            if state.empty.load(Ordering::SeqCst) {
-                0
-            } else {
-                5
-            },
-        ));
-    }
-    if selector == Gauge::minterCall::SELECTOR {
-        return enc::<Gauge::minterCall>(Address::repeat_byte(0x72));
-    }
-    if selector == Minter::mintedCall::SELECTOR {
-        return enc::<Minter::mintedCall>(U256::ZERO);
-    }
     if selector == Gauge::reward_countCall::SELECTOR {
         return enc::<Gauge::reward_countCall>(U256::from(1));
     }
@@ -1126,6 +1100,9 @@ fn response(
         state.reward_token_reads.fetch_add(1, Ordering::SeqCst);
     }
     if selector == ERC20::balanceOfCall::SELECTOR {
+        if target == REWARDS {
+            state.convex_stake_reads.fetch_add(1, Ordering::SeqCst);
+        }
         if MAPLES.contains(&target) || target == FT {
             state.vault_share_reads.fetch_add(1, Ordering::SeqCst);
         }
@@ -1388,11 +1365,11 @@ async fn pendle_requires_a_ready_twap_but_preserves_priced_sy_interest_and_rewar
 }
 
 #[tokio::test]
-async fn closed_convex_and_pendle_principal_does_not_erase_unclaimed_rewards() {
+async fn only_pendle_keeps_unclaimed_rewards_on_fully_exited_positions() {
     for (mode, total) in [
-        (Mode::Convex, 4057),
+        (Mode::Convex, 4040),
         (Mode::Pendle, 4064),
-        (Mode::Curve, 4052),
+        (Mode::Curve, 4040),
     ] {
         let fixture = Fixture::new(mode).await;
         fixture.state.closed.store(true, Ordering::SeqCst);
@@ -1436,10 +1413,11 @@ async fn unused_curve_convex_and_pendle_positions_are_only_scanned_at_bootstrap(
         let mut portfolio = Portfolio::default();
         assert!(portfolio.apply_batch("ethereum", adapter.read_sources(300).await));
         let reads = claim_discovery_reads(&fixture.state);
-        assert!(
-            reads > 0,
-            "{mode:?}: bootstrap must discover residual claims"
-        );
+        if mode == Mode::Pendle {
+            assert!(reads > 0, "Pendle bootstrap must discover residual claims");
+        } else {
+            assert_eq!(reads, 0, "{mode:?}: empty positions need no reward reads");
+        }
         assert!(portfolio.apply_batch("ethereum", adapter.read_sources(301).await));
         assert_eq!(
             claim_discovery_reads(&fixture.state),
@@ -1481,10 +1459,10 @@ async fn wallet_events_discover_new_positions_after_an_empty_bootstrap() {
 }
 
 #[tokio::test]
-async fn closed_positions_keep_residual_claims_until_they_are_cleared() {
+async fn exited_curve_and_convex_stop_reward_reads_while_pendle_keeps_claims() {
     for (mode, expected) in [
-        (Mode::Curve, 4052),
-        (Mode::Convex, 4057),
+        (Mode::Curve, 4040),
+        (Mode::Convex, 4040),
         (Mode::Pendle, 4064),
     ] {
         let fixture = Fixture::new(mode).await;
@@ -1496,7 +1474,7 @@ async fn closed_positions_keep_residual_claims_until_they_are_cleared() {
         assert_eq!(
             portfolio.total(),
             Decimal::from(expected),
-            "{mode:?}: lost residual rewards"
+            "{mode:?}: unexpected balance after exiting"
         );
         fixture.state.empty.store(true, Ordering::SeqCst);
         assert!(portfolio.apply_batch("ethereum", adapter.read_sources(302).await));
@@ -1772,10 +1750,9 @@ async fn convex_only_loads_reward_token_identity_when_a_claim_is_funded() {
     assert!(portfolio.apply_batch("ethereum", adapter.read_sources(300).await));
     assert_eq!(fixture.state.reward_token_reads.load(Ordering::SeqCst), 0);
     fixture.state.empty.store(false, Ordering::SeqCst);
-    fixture.state.closed.store(true, Ordering::SeqCst);
     fixture.state.emit_position.store(true, Ordering::SeqCst);
     assert!(portfolio.apply_batch("ethereum", adapter.read_sources(301).await));
-    assert_eq!(portfolio.total(), Decimal::from(4057));
+    assert_eq!(portfolio.total(), Decimal::from(4257));
     assert_eq!(fixture.state.reward_token_reads.load(Ordering::SeqCst), 1);
 }
 
@@ -1876,14 +1853,10 @@ async fn indexed_api_outages_report_partial_coverage_and_retry_without_a_global_
 }
 
 #[tokio::test]
-async fn explicit_empty_staking_history_is_complete_and_does_not_repeat_bootstrap() {
+async fn empty_staking_balances_are_complete_and_do_not_repeat_convex_bootstrap() {
     for mode in [Mode::Curve, Mode::Convex] {
         let fixture = Fixture::new(mode).await;
         fixture.state.empty.store(true, Ordering::SeqCst);
-        fixture
-            .state
-            .empty_history_status
-            .store(true, Ordering::SeqCst);
         fixture.state.large_catalog.store(true, Ordering::SeqCst);
         let adapter = fixture.adapter(false);
         let mut portfolio = Portfolio::default();
@@ -1899,21 +1872,28 @@ async fn explicit_empty_staking_history_is_complete_and_does_not_repeat_bootstra
         );
         assert_eq!(portfolio.total(), Decimal::from(4040));
         assert_eq!(fixture.state.unused_reads.load(Ordering::SeqCst), 0);
-        let calls = fixture.state.history_calls.load(Ordering::SeqCst);
+        let reads = fixture.state.convex_stake_reads.load(Ordering::SeqCst);
+        assert_eq!(reads, usize::from(mode == Mode::Convex));
         assert!(portfolio.apply_batch("ethereum", adapter.read_sources(301).await));
         assert!(!portfolio.incomplete());
-        assert_eq!(fixture.state.history_calls.load(Ordering::SeqCst), calls);
+        assert_eq!(
+            fixture.state.convex_stake_reads.load(Ordering::SeqCst),
+            reads
+        );
     }
 }
 
 #[tokio::test]
-async fn convex_history_finds_residual_rewards_even_when_the_pool_catalog_omits_the_pool() {
+async fn canonical_convex_stake_is_found_without_a_catalog_or_token_receipt_hint() {
     let fixture = Fixture::new(Mode::Convex).await;
     fixture
         .state
         .empty_convex_catalog
         .store(true, Ordering::SeqCst);
-    fixture.state.closed.store(true, Ordering::SeqCst);
+    fixture
+        .state
+        .omit_vault_receipts
+        .store(true, Ordering::SeqCst);
     let adapter = fixture.adapter(false);
     let mut portfolio = Portfolio::default();
     assert!(
@@ -1921,20 +1901,76 @@ async fn convex_history_finds_residual_rewards_even_when_the_pool_catalog_omits_
         "{:?}",
         portfolio.errors
     );
-    assert_eq!(portfolio.total(), Decimal::from(4057));
+    assert_eq!(portfolio.total(), Decimal::from(4257));
     assert!(!portfolio.incomplete());
-    let history_calls = fixture.state.history_calls.load(Ordering::SeqCst);
+    assert_eq!(fixture.state.convex_stake_reads.load(Ordering::SeqCst), 1);
     assert!(portfolio.apply_batch("ethereum", adapter.read_sources(301).await));
-    assert_eq!(portfolio.total(), Decimal::from(4057));
-    assert_eq!(
-        fixture.state.history_calls.load(Ordering::SeqCst),
-        history_calls
-    );
+    assert_eq!(portfolio.total(), Decimal::from(4257));
     assert_eq!(fixture.state.unused_reads.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
-async fn curve_wallet_hint_outage_uses_complete_inventory_and_history_without_rescanning() {
+async fn unstaked_convex_deposit_receipts_stay_visible() {
+    let fixture = Fixture::new(Mode::Convex).await;
+    fixture
+        .state
+        .convex_deposit_only
+        .store(true, Ordering::SeqCst);
+    let adapter = fixture.adapter(false);
+    let mut portfolio = Portfolio::default();
+    assert!(portfolio.apply_batch("ethereum", adapter.read_sources(300).await));
+    let positions = &portfolio.sources[&format!("ethereum/{OWNER}/Convex")].positions;
+    let lp = positions
+        .iter()
+        .find(|position| position.id == "0/LP")
+        .unwrap();
+    assert!(
+        lp.components
+            .iter()
+            .any(|component| component.kind == "deposit")
+    );
+    assert!(
+        !lp.components
+            .iter()
+            .any(|component| component.kind == "staked LP")
+    );
+}
+
+#[tokio::test]
+async fn curve_wallet_hint_finds_an_open_gauge_without_an_indexed_receipt() {
+    let fixture = Fixture::new(Mode::Curve).await;
+    fixture
+        .state
+        .omit_vault_receipts
+        .store(true, Ordering::SeqCst);
+    Mock::given(method("GET"))
+        .and(path(format!("/curve-users/{OWNER}/positions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "chain": "ethereum",
+            "positions": [{"pool_address": CPOOL}]
+        })))
+        .with_priority(1)
+        .expect(1)
+        .mount(&fixture.server)
+        .await;
+    let adapter = fixture.adapter(false);
+    let mut portfolio = Portfolio::default();
+    assert!(portfolio.apply_batch("ethereum", adapter.read_sources(300).await));
+    let positions = &portfolio.sources[&format!("ethereum/{OWNER}/Curve")].positions;
+    assert!(
+        positions
+            .iter()
+            .any(|position| position.id == format!("{GAUGE}/gauge LP"))
+    );
+    assert!(
+        positions
+            .iter()
+            .any(|position| position.id == format!("{GAUGE}/CRV"))
+    );
+}
+
+#[tokio::test]
+async fn curve_wallet_hint_outage_keeps_known_principal_and_retries_discovery() {
     let fixture = Fixture::new(Mode::Curve).await;
     fixture.state.curve_hint_down.store(true, Ordering::SeqCst);
     fixture.state.large_catalog.store(true, Ordering::SeqCst);
@@ -1942,30 +1978,31 @@ async fn curve_wallet_hint_outage_uses_complete_inventory_and_history_without_re
     let mut portfolio = Portfolio::default();
     assert!(portfolio.apply_batch("ethereum", adapter.read_sources(300).await));
     assert_eq!(portfolio.total(), Decimal::from(4872));
+    assert!(portfolio.incomplete());
+    fixture.state.curve_hint_down.store(false, Ordering::SeqCst);
+    assert!(portfolio.apply_batch("ethereum", adapter.read_sources(301).await));
+    assert_eq!(portfolio.total(), Decimal::from(4872));
     assert!(!portfolio.incomplete());
     assert_eq!(fixture.state.unused_reads.load(Ordering::SeqCst), 0);
-    let history_calls = fixture.state.history_calls.load(Ordering::SeqCst);
-    assert!(portfolio.apply_batch("ethereum", adapter.read_sources(301).await));
-    assert_eq!(
-        fixture.state.history_calls.load(Ordering::SeqCst),
-        history_calls
-    );
 }
 
 #[tokio::test]
 async fn unrelated_staking_contracts_are_not_accepted_as_convex_lp_custody() {
     let fixture = Fixture::new(Mode::Convex).await;
     fixture.state.empty.store(true, Ordering::SeqCst);
-    fixture.state.unrelated_stake.store(true, Ordering::SeqCst);
     let adapter = fixture.adapter(false);
     let mut portfolio = Portfolio::default();
+    assert!(portfolio.apply_batch("ethereum", adapter.read_sources(300).await));
+    fixture.state.emit_position.store(true, Ordering::SeqCst);
+    fixture.state.unrelated_stake.store(true, Ordering::SeqCst);
     assert!(
-        portfolio.apply_batch("ethereum", adapter.read_sources(300).await),
+        portfolio.apply_batch("ethereum", adapter.read_sources(301).await),
         "{:?}",
         portfolio.errors
     );
     assert_eq!(portfolio.total(), Decimal::from(4040));
     assert!(!portfolio.incomplete());
+    assert_eq!(fixture.state.convex_stake_reads.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

@@ -11,14 +11,16 @@ use crate::{
     },
     scheduling,
 };
+use alloy_primitives::U256;
 use anyhow::Result;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct ReceiptClaims<'a> {
     pub activity: &'a [WalletActivity],
     pub vaults: &'a [VaultSpec],
     pub curves: &'a [CurvePool],
     pub inventory: &'a [BTreeSet<String>],
+    pub convex_stakes: Option<&'a [BTreeMap<usize, U256>]>,
 }
 
 impl Evm {
@@ -34,6 +36,7 @@ impl Evm {
             vaults,
             curves,
             inventory,
+            convex_stakes,
         } = inputs;
         let mut curve_session = discovery.clone();
         let mut convex_session = discovery.clone();
@@ -57,7 +60,8 @@ impl Evm {
             }),
             ("Convex claims", async {
                 if p.convex {
-                    self.read_convex(block, &mut convex_session, activity).await
+                    self.read_convex(block, &mut convex_session, activity, convex_stakes)
+                        .await
                 } else {
                     Ok(ProtocolRead::default())
                 }
@@ -66,14 +70,13 @@ impl Evm {
         .await?;
         if p.curve {
             discovery.receipts = curve_session.receipts;
-            discovery.curve_claims = curve_session.curve_claims;
+            discovery.curve_positions = curve_session.curve_positions;
             discovery.curve_candidates = curve_session.curve_candidates;
         }
         if p.convex {
             discovery.convex_pools = convex_session.convex_pools;
             discovery.convex_positions = convex_session.convex_positions;
             discovery.convex_candidates = convex_session.convex_candidates;
-            discovery.convex_reward_candidates = convex_session.convex_reward_candidates;
         }
         for read in [vaults, curve, convex] {
             result.extend(read);
