@@ -126,6 +126,27 @@ Jupiter's optional `JUPITER_API_KEY` is read by default. The shared transport le
 
 Refresh settings control publication cadence. `poll_interval_ms` separately controls head checks. Thru follows a live stream of finalized slots and uses this interval for fallback polling. A faster poll does not imply a balance refresh after every block. Initial collection always runs once. Quote-age limits are separate from refresh cadence.
 
+### Slow startup with many Solana wallets
+
+The app defaults to Solana’s shared public RPC at `https://api.mainnet-beta.solana.com`. Solana documents limits of **100 requests per 10 seconds per IP** and **40 requests per 10 seconds per IP for a single RPC method**. Discovering token accounts and DeFi positions for many wallets can hit these limits and delay the first snapshot while the app waits to retry. [Solana mainnet RPC limits](https://solana.com/developers/docs/references/clusters#mainnet-rate-limits)
+
+If your Solana portfolio is slow to load, try a Helius mainnet RPC URL. Helius offers a free plan with its own request limits. Get your URL from Helius and keep it in an environment variable so the API key stays out of your config file. [Helius dashboard](https://dashboard.helius.dev/) · [Helius plan limits](https://www.helius.dev/pricing)
+
+Add this setting to the existing `[chains.solana]` section in `portfolio.toml`, or create the section below your wallet entries.
+
+```toml
+[chains.solana]
+rpc_url_env = "SOLANA_RPC_URL"
+```
+
+Set the variable in the shell where you run the app, using the full mainnet URL from Helius.
+
+```sh
+export SOLANA_RPC_URL='https://mainnet.helius-rpc.com/?api-key=YOUR_HELIUS_API_KEY'
+crypto-portfolio-tui --config ./portfolio.toml --check-config
+crypto-portfolio-tui --config ./portfolio.toml
+```
+
 ## 4. Optional protocol and display settings
 
 Supported protocol readers are enabled by default. Settings vary by chain; an unsupported field is an error rather than a silently ignored option.
