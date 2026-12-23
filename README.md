@@ -69,6 +69,8 @@ You can pass an absolute path from any directory. If you omit `--config`, the ap
 
 Supported protocols and public endpoints have defaults. `[chains.<name>]` sections are optional overrides. Wallets are configured only in top-level `[[wallets]]` entries. See the [small example](portfolio.example.toml), [configuration guide](docs/user/configuration.md), and [advanced reference](docs/user/config-reference.toml).
 
+If startup is slow with many Solana wallets, see [how to configure a Helius RPC](docs/user/configuration.md#slow-startup-with-many-solana-wallets).
+
 ## Coverage
 
 | Chain identifier | Positions tracked in addition to native/curated wallet assets |
