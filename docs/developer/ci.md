@@ -45,6 +45,7 @@ cargo install --locked cargo-llvm-cov --version 0.9.4
 rustup component add llvm-tools-preview
 cargo deny --workspace --all-features --locked check
 cargo about generate --workspace --locked --fail scripts/licenses.hbs --output-file target/THIRD_PARTY_LICENSES.txt
+cargo llvm-cov clean --workspace --locked
 CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=2 \
   CARGO_PROFILE_DEV_DEBUG=line-tables-only CARGO_PROFILE_TEST_DEBUG=line-tables-only \
   cargo llvm-cov --workspace --all-targets --all-features --locked --no-report
@@ -58,7 +59,7 @@ Install [Actionlint](https://github.com/rhysd/actionlint/blob/main/docs/install.
 
 ## Coverage reports
 
-The coverage job runs the full test suite once, then produces all formats from the same profiles. Source files, including the application entry points, are measured; dependencies and integration-test source files are excluded by Cargo LLVM Cov's defaults. The 90% floor applies to aggregate line coverage, not branch coverage. Doctests run separately without coverage instrumentation.
+The coverage job cleans workspace coverage artifacts after restoring the cache. It runs the full test suite once, then produces all formats from the same profiles. Source files, including the application entry points, are measured; dependencies and integration-test source files are excluded by Cargo LLVM Cov's defaults. The 90% floor applies to aggregate line coverage, not branch coverage. Doctests run separately without coverage instrumentation.
 
 Download the `coverage` artifact from the Actions run. `html/index.html` contains file-level reports; `lcov.info` can be imported into coverage tools, and `summary.txt` contains the console report. Reports are retained for 14 days, with the aggregate result also shown in the job summary. No external coverage account or token is needed. Raise the floor as test coverage improves rather than excluding difficult application modules.
 
