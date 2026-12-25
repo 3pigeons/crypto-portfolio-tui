@@ -83,6 +83,46 @@ async fn base_protocols_verify_base_deployments_subtract_debt_and_deduplicate_re
 }
 
 #[tokio::test]
+async fn unsupported_morpho_indexing_is_unknown_coverage_and_cannot_discard_learned_claims() {
+    let fixture = Fixture::for_network(Network::Base).await;
+    fixture.state.morpho_api_error.store(1, Ordering::SeqCst);
+    let adapter = fixture.adapter(true);
+    let mut p = Portfolio::default();
+    assert!(
+        p.apply_batch("base", adapter.read_sources(300).await),
+        "{:?}",
+        p.errors
+    );
+    assert!(p.sources.keys().any(|key| key.ends_with("/Aave")));
+    assert!(!p.sources.keys().any(|key| key.ends_with("/Morpho Vaults")));
+    assert!(
+        p.sources
+            .values()
+            .flat_map(|source| &source.notices)
+            .any(|notice| notice.contains("Morpho positions are unknown"))
+    );
+    assert!(p.incomplete());
+    fixture.state.morpho_api_error.store(0, Ordering::SeqCst);
+    assert!(p.apply_batch("base", adapter.read_sources(301).await));
+    assert_eq!(
+        p.sources[&format!("base/{WALLET}/Morpho Vaults")].positions[0].net_usd,
+        Some(amount("7"))
+    );
+    let previous = serde_json::to_value(&p.sources).unwrap();
+    for error in [1, 2] {
+        fixture
+            .state
+            .morpho_api_error
+            .store(error, Ordering::SeqCst);
+        assert!(!p.apply_batch("base", adapter.read_sources(302).await));
+        assert_eq!(serde_json::to_value(&p.sources).unwrap(), previous);
+    }
+    let fresh = fixture.adapter(true);
+    fixture.state.morpho_api_error.store(2, Ordering::SeqCst);
+    assert!(!Portfolio::default().apply_batch("base", fresh.read_sources(300).await));
+}
+
+#[tokio::test]
 async fn base_legacy_morpho_vaults_require_canonical_membership_and_preserve_receipt_deduplication()
 {
     let fixture = Fixture::for_network(Network::Base).await;

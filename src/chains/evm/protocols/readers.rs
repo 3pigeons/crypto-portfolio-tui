@@ -107,15 +107,6 @@ impl Reader {
             Self::Pancake => evm.read_pancakeswap_v3(block, &mut registry).await?,
             Self::UniswapV3 => evm.read_uniswap_v3(block, &mut registry).await?,
             Self::UniswapV2 => evm.read_uniswap_v2(block, &mut registry).await?,
-            Self::Morpho if evm.has_configured_morpho() => {
-                let inventory = evm.configured_morpho(block).await?;
-                vaults = inventory.vaults;
-                let mut read = evm
-                    .read_morpho_markets(&inventory.markets, block, &mut registry)
-                    .await?;
-                read.notices.push("Morpho coverage limited to configured markets and vaults. Other holdings are unknown.".into());
-                read
-            }
             Self::Morpho => {
                 let hints = evm.fetch_morpho_wallets().await?;
                 if evm.morpho_chain_unsupported(&hints)

@@ -172,7 +172,7 @@ poll_interval_ms = 2000
 
 Venus supplies and debt include simulated interest accrual at the pinned block, including native vBNB and VAI liabilities. PancakeSwap v3 includes liquidity principal and trading fees with verified MasterChef beneficiaries; farm incentives are excluded. Both readers are enabled by default.
 
-Morpho Blue and Vault V1 are disabled by default because the official discovery API rejects BSC. Configure specific Blue market IDs and Vault V1 addresses, or use a compatible discovery endpoint. Uniswap v4 NFTs remain visible as unpriced custody claims until a compatible inventory endpoint is supplied. PancakeSwap v2/Infinity, CAKE/XVS staking, Venus vault/spoke products and other BSC protocols are not integrated yet. See [BSC network calls, dependencies and coverage](network/bsc.md).
+Uniswap v4 NFTs remain visible as unpriced custody claims until a compatible inventory endpoint is supplied. PancakeSwap v2/Infinity, CAKE/XVS staking, Venus vault/spoke products and other BSC protocols are not integrated yet. See [BSC network calls, dependencies and coverage](network/bsc.md).
 
 ## Monad mainnet
 

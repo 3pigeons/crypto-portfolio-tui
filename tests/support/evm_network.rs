@@ -198,19 +198,13 @@ impl Fixture {
             let v:Value=r.body_json().unwrap();
             let query = v["query"].as_str().unwrap();
             assert!(query.contains(&format!("chainId:{}",network.chain_id())));
-            if network == Network::Bsc {
-                assert!(!query.contains("vaultV2Positions"));
-            }
             match observed.morpho_api_error.load(Ordering::SeqCst) {
                 1 => return ResponseTemplate::new(200).set_body_json(json!({"data":null,"errors":[{"status":"BAD_USER_INPUT","message":format!("unsupported chainId \"{}\"",network.chain_id())}]})),
                 2 => return ResponseTemplate::new(200).set_body_json(json!({"data":null,"errors":[{"status":"GRAPHQL_VALIDATION_FAILED","message":"schema changed"}]})),
                 _ => {}
             }
             let vault = json!([{"vault":{"address":VAULT,"listed":true}}]);
-            let mut user = json!({"address":WALLET,"marketPositions":[],"vaultPositions":[]});
-            if network != Network::Bsc {
-                user["vaultV2Positions"] = json!([]);
-            }
+            let mut user = json!({"address":WALLET,"marketPositions":[],"vaultPositions":[],"vaultV2Positions":[]});
             if network == Network::Robinhood {
                 user["vaultV2Positions"] = vault;
             } else {
@@ -255,7 +249,7 @@ impl Fixture {
         } else {
             ""
         };
-        let morpho = if self.state.network == Network::Avalanche {
+        let morpho = if self.state.network.morpho_core().is_none() {
             String::new()
         } else {
             format!("morpho=false\nmorpho_api_url=\"{url}/morpho\"")
@@ -296,7 +290,7 @@ uniswap_v4_indexer_url="{url}/index"
             Ordering::SeqCst,
         );
         self.state.morpho.store(
-            protocols && self.state.network != Network::Avalanche,
+            protocols && self.state.network.morpho_core().is_some(),
             Ordering::SeqCst,
         );
         match config.chains.get_mut(self.state.network.slug()).unwrap() {
@@ -326,7 +320,6 @@ uniswap_v4_indexer_url="{url}/index"
             }
             ChainSettings::Bsc(chain) => {
                 chain.protocols.aave = protocols;
-                chain.protocols.morpho = protocols;
                 chain.protocols.uniswap_v3 = protocols;
                 chain.protocols.uniswap_v4 = protocols;
                 Arc::new(Bsc::new(chain.clone(), config.tokens).unwrap())
