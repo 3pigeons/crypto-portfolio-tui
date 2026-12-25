@@ -60,12 +60,11 @@ impl Network {
 
     pub fn morpho_core(self) -> Option<&'static str> {
         match self {
-            Self::Avalanche => None,
+            Self::Avalanche | Self::Bsc => None,
             Self::Ethereum => Some(morpho::CORE),
             Self::Arbitrum => Some(arbitrum::MORPHO_CORE),
             Self::Base => Some(base::MORPHO_CORE),
             Self::Monad => Some(monad::MORPHO_CORE),
-            Self::Bsc => Some(bsc::MORPHO_CORE),
             Self::Robinhood => Some(robinhood::MORPHO_CORE),
         }
     }
@@ -189,8 +188,7 @@ impl Network {
             Self::Arbitrum => Some(arbitrum::MORPHO_V1_FACTORY),
             Self::Base => Some(base::MORPHO_V1_FACTORY),
             Self::Monad => Some(monad::MORPHO_V1_FACTORY),
-            Self::Bsc => Some(bsc::MORPHO_V1_FACTORY),
-            Self::Robinhood | Self::Avalanche => None,
+            Self::Robinhood | Self::Avalanche | Self::Bsc => None,
         }
     }
     pub fn morpho_legacy(self) -> Option<&'static str> {

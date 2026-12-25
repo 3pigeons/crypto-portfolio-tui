@@ -1,6 +1,6 @@
 # BNB Smart Chain network calls
 
-[Network overview](README.md) · Current request flow, 2026-11-27.
+[Network overview](README.md) · Current request flow, 2026-12-25.
 
 ## Endpoints
 
@@ -10,13 +10,10 @@ Public defaults are listed below. `chains.bsc.rpc_url`, its `rpc_url_env` overri
 | --- | --- | --- | --- |
 | RPC | `POST` | `https://bsc-rpc.publicnode.com` | Chain ID 56, head, headers, Multicall reads and recurring wallet-topic logs. |
 | Token identities | `GET` | `https://tokens.uniswap.org` | Session bootstrap; select chain 56 and add bundled/configured identities. |
-| Morpho | `POST` | `https://api.morpho.org/graphql` | Disabled by default. Configured markets and vaults skip the API. Automatic inventory requires a compatible configured discovery endpoint. If explicitly enabled and the API declares this chain unsupported before any inventory has been validated, publish unknown-coverage notice alongside other readers; never infer zero positions. Other API failures, or unsupported responses after successful inventory discovery, fail the batch and retain prior state. |
 | Uniswap v4 NFT inventory | `GET` | `{configured_uniswap_v4_indexer_url}/tokens/0x7a4a5c919ae2541aed11041a1aeee68f1287f95b/instances?holder_address_hash={wallet}` | No default URL; no request unless configured. Conditional nonzero custody; continuation adds unique_token. |
 | DefiLlama prices | `GET` | `https://coins.llama.fi/prices/current/{comma-separated-ids}` | Up to two concurrent chunks of 50. Native BNB: coingecko:binancecoin; ERC-20: bsc:{contract}. |
 
 Complete [configured v4 NFT identity hints](README.md#configured-v4-identity-hints) skip inventory HTTP calls after canonical count/ownership proof. Incomplete hints retain the existing indexer or unknown-custody path.
-
-Set `morpho = true` and provide wallet-specific `morpho_market_ids` for Blue markets or `morpho_vault_addresses` for Vault V1. The reader checks those wallet and contract pairs and reports other Morpho holdings as unknown. It verifies Blue market parameters and Vault V1 factory membership, then reads current positions and share conversions at the same canonical block. A configured vault outside the canonical V1 factory fails validation. API discovery requests Blue market and Vault V1 inventories.
 
 All protocol contract reads use the same configured RPC URL. Protocol websites are not balance endpoints. Discovery APIs supply identities; RPC supplies quantities and conversions. USD reference prices are separate.
 
@@ -46,7 +43,6 @@ Worker starts
       Shared ReadBatch scope pinned to B
           +-- Independent readers: Venus, PancakeSwap v3, Aave, Uniswap v3/v4
           |       each follows its own discovery/quantity dependencies
-          +-- Morpho wallet API -> factory/market/account reads (if enabled)
           +-- local wallet/receipt hints
                   |
       Join independent reader identities, catalogs and wallet hints
@@ -79,7 +75,6 @@ Dependency execution and endpoint admission use [shared scheduling](../schedulin
 | Catalogs | [evm/mod.rs](../../../src/chains/evm/mod.rs), [discovery.rs](../../../src/chains/evm/protocols/discovery.rs) | Enabled Curve/Pendle catalogs start with network/registry bootstrap and reuse the same cells during refresh. |
 | Protocol read rounds | [batched.rs](../../../src/chains/evm/protocols/batched.rs), [readers.rs](../../../src/chains/evm/protocols/readers.rs), [claims.rs](../../../src/chains/evm/protocols/claims.rs) | Enabled independent readers share canonical rounds; API waits do not block ready RPC calls. Wallet identities join before dependent receipt claims. |
 | Wallet hints | [wallet_discovery.rs](../../../src/chains/evm/protocols/wallet_discovery.rs), [wallet_indexes.rs](../../../src/chains/evm/protocols/wallet_indexes.rs) | Ethereum wallet APIs or chain-specific local candidates. |
-| Morpho | [morpho.rs](../../../src/chains/evm/protocols/morpho.rs) | Configured market and vault identities or up to four wallet inventory requests concurrently, followed by canonical market or factory checks. |
 | Quantities/metadata | [collection](../../../src/chains/evm/refresh/collect.rs) | Protocol quantities precede wallet balances, avoiding receipt double counting; metadata follows known holdings/legs. |
 | RPC/Multicall | [rpc.rs](../../../src/chains/evm/rpc.rs) | Serial chunks, pinned hash and in-batch context guards. |
 | Prices | [prices.rs](../../../src/chains/evm/prices.rs) | At most two concurrent HTTP requests, 50 identities each. |
@@ -92,7 +87,7 @@ Dependency execution and endpoint admission use [shared scheduling](../schedulin
 1. Poll head; skip collection until cadence is due.
 2. Read B's header; reuse registry/network bootstrap.
 3. Validate the previous checkpoint and reconcile bounded Uniswap v4 NFT transfer logs to B, filtered to the position manager contract. With v4 disabled, no recurring log query is needed; ERC-20 and lending quantities are read directly. Changed hashes, large gaps or invalid catch-up reset discovery.
-4. Reuse completed directories/identity hints; retry incomplete discovery. Morpho HTTP identities refresh each collection. GMX checks directory counts and reloads pages on changes/reset.
+4. Reuse completed identity hints and retry incomplete discovery.
 5. Reread quantities, ownership, conversions, metadata and prices; recheck B's hash and publish atomically.
 
 ## Batching, guards and retries

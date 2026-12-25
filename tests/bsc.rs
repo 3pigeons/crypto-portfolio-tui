@@ -1,6 +1,5 @@
 #[path = "support/evm_network.rs"]
 mod fixture;
-use alloy_sol_types::SolValue;
 use crypto_portfolio_tui::{
     chains::{
         bsc::{Bsc, deployments},
@@ -13,107 +12,6 @@ use crypto_portfolio_tui::{
 use fixture::*;
 use rust_decimal::Decimal;
 use std::sync::atomic::Ordering;
-
-#[tokio::test]
-async fn configured_morpho_reads_current_claims_and_rejects_invalid_identities_atomically() {
-    let fixture = Fixture::for_network(Network::Bsc).await;
-    fixture.state.morpho_api_error.store(2, Ordering::SeqCst);
-    fixture.state.morpho.store(true, Ordering::SeqCst);
-    let mut config = fixture.config();
-    let ChainSettings::Bsc(chain) = config.chains.get_mut("bsc").unwrap() else {
-        panic!()
-    };
-    chain.protocols.morpho = true;
-    chain
-        .protocols
-        .morpho_vault_addresses
-        .insert(WALLET.into(), vec![VAULT.into()]);
-    chain.protocols.morpho_market_ids.insert(
-        WALLET.to_uppercase().replacen("0X", "0x", 1),
-        vec![format!(
-            "{:#x}",
-            alloy_primitives::keccak256(morpho_market_params().abi_encode())
-        )],
-    );
-    let reader = Bsc::new(chain.clone(), Default::default()).unwrap();
-    let mut portfolio = Portfolio::default();
-    assert!(
-        portfolio.apply_batch("bsc", reader.read_sources(300).await),
-        "{:?}",
-        portfolio.errors
-    );
-    let source = &portfolio.sources[&format!("bsc/{WALLET}/Morpho Blue")];
-    assert_eq!(source.state_cursor, Some(300));
-    let components = &source.positions[0].components;
-    assert!(
-        components
-            .iter()
-            .any(|leg| leg.kind == "debt" && leg.amount.abs() == amount("5"))
-    );
-    assert!(
-        components
-            .iter()
-            .any(|leg| leg.kind == "collateral" && leg.amount == amount("2"))
-    );
-    assert!(portfolio.incomplete());
-    let prior = serde_json::to_value(&portfolio.sources).unwrap();
-    let vault = &portfolio.sources[&format!("bsc/{WALLET}/Morpho Vaults")].positions[0];
-    assert_eq!(vault.net_usd, Some(amount("7")));
-    fixture.state.bad_factory.store(true, Ordering::SeqCst);
-    assert!(!portfolio.apply_batch("bsc", reader.read_sources(301).await));
-    assert_eq!(serde_json::to_value(&portfolio.sources).unwrap(), prior);
-    fixture.state.bad_factory.store(false, Ordering::SeqCst);
-
-    chain
-        .protocols
-        .morpho_market_ids
-        .values_mut()
-        .next()
-        .unwrap()[0] = format!("0x{}", "aa".repeat(32));
-    let reader = Bsc::new(chain.clone(), Default::default()).unwrap();
-    assert!(!portfolio.apply_batch("bsc", reader.read_sources(301).await));
-    assert_eq!(serde_json::to_value(&portfolio.sources).unwrap(), prior);
-}
-
-#[tokio::test]
-async fn unsupported_morpho_indexing_is_unknown_coverage_and_cannot_discard_learned_claims() {
-    let fixture = Fixture::for_network(Network::Bsc).await;
-    fixture.state.morpho_api_error.store(1, Ordering::SeqCst);
-    let adapter = fixture.adapter(true);
-    let mut p = Portfolio::default();
-    assert!(
-        p.apply_batch("bsc", adapter.read_sources(300).await),
-        "{:?}",
-        p.errors
-    );
-    assert!(p.sources.keys().any(|key| key.ends_with("/Aave")));
-    assert!(!p.sources.keys().any(|key| key.ends_with("/Morpho Vaults")));
-    assert!(
-        p.sources
-            .values()
-            .flat_map(|source| &source.notices)
-            .any(|notice| notice.contains("Morpho positions are unknown"))
-    );
-    assert!(p.incomplete());
-    fixture.state.morpho_api_error.store(0, Ordering::SeqCst);
-    assert!(p.apply_batch("bsc", adapter.read_sources(301).await));
-    assert_eq!(
-        p.sources[&format!("bsc/{WALLET}/Morpho Vaults")].positions[0].net_usd,
-        Some(amount("7"))
-    );
-    let previous = serde_json::to_value(&p.sources).unwrap();
-    for error in [1, 2] {
-        fixture
-            .state
-            .morpho_api_error
-            .store(error, Ordering::SeqCst);
-        assert!(!p.apply_batch("bsc", adapter.read_sources(302).await));
-        assert_eq!(serde_json::to_value(&p.sources).unwrap(), previous);
-    }
-    let fresh = fixture.adapter(true);
-    fixture.state.morpho_api_error.store(2, Ordering::SeqCst);
-    assert!(!Portfolio::default().apply_batch("bsc", fresh.read_sources(300).await));
-}
 
 #[tokio::test]
 async fn bsc_reads_mon_and_chain_scoped_tokens_at_one_block_without_ethereum_services() {
@@ -209,8 +107,6 @@ async fn bsc_protocols_use_local_factories_subtract_aave_debt_and_price_native_v
     assert_eq!(aave.assets_usd, Some(amount("50")));
     assert_eq!(aave.debt_usd, Some(amount("20")));
     assert_eq!(aave.net_usd, Some(amount("30")));
-    let morpho = &p.sources[&format!("bsc/{WALLET}/Morpho Vaults")].positions[0];
-    assert_eq!(morpho.net_usd, Some(amount("7")));
     let v4 = &p.sources[&format!("bsc/{WALLET}/Uniswap v4")].positions[0];
     assert!(v4.net_usd.unwrap() > Decimal::ZERO);
     assert!(v4.name.contains("BNB"));
@@ -227,12 +123,7 @@ async fn bsc_protocols_use_local_factories_subtract_aave_debt_and_price_native_v
             .all(|leg| leg.symbol == "BNB" && leg.price_usd == Some(amount("500")))
     );
     let wallet = &p.sources[&format!("bsc/{WALLET}/Wallet")];
-    assert!(
-        !wallet
-            .positions
-            .iter()
-            .any(|p| p.id == ATOKEN || p.id == VAULT)
-    );
+    assert!(!wallet.positions.iter().any(|p| p.id == ATOKEN));
     assert!(
         p.sources
             .values()
@@ -240,7 +131,6 @@ async fn bsc_protocols_use_local_factories_subtract_aave_debt_and_price_native_v
     );
     let targets = fixture.state.targets.lock().unwrap();
     assert!(targets.contains(deployments::AAVE_MARKETS[0].pool));
-    assert!(targets.contains(deployments::MORPHO_V1_FACTORY));
     assert!(!targets.contains("0x29955201601630f686beaf47b0b03be7b86d160f"));
     assert!(targets.contains(deployments::V3_MANAGER));
     assert!(targets.contains(deployments::V4_MANAGER));
@@ -359,10 +249,6 @@ fn bsc_config_defaults_and_validation_are_network_specific() {
         panic!()
     };
     assert_eq!(chain.rpc_url, "https://bsc-rpc.publicnode.com");
-    assert!(
-        !chain.protocols.morpho,
-        "BSC is not indexed by the default Morpho API"
-    );
     assert!(chain.protocols.venus && chain.protocols.pancakeswap_v3);
     assert!(chain.tokens.registry_url.contains("tokens.uniswap.org"));
     assert_eq!(chain.protocols.uniswap_v4_indexer_url, None);
@@ -376,7 +262,7 @@ fn bsc_config_defaults_and_validation_are_network_specific() {
             .to_string()
             .contains("Duplicate")
     );
-    for field in ["compound_v3", "convex", "spark", "curve"] {
+    for field in ["compound_v3", "convex", "spark", "curve", "morpho"] {
         assert!(
             toml::from_str::<Config>(&format!("{text}\n[chains.bsc.protocols]\n{field}=true"))
                 .is_err()

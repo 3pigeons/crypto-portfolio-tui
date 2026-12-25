@@ -3,7 +3,6 @@ use super::{Wallet, validate_http_url, validate_wallets};
 use anyhow::{Result, ensure};
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const ETHEREUM_V4_INDEXER_URL: &str =
     "https://api.routescan.io/v2/network/mainnet/evm/1";
@@ -41,8 +40,6 @@ pub struct EvmProtocolConfig {
     pub gmx_oracle_url: String,
     pub morpho: bool,
     pub morpho_api_url: String,
-    pub morpho_market_ids: BTreeMap<String, Vec<String>>,
-    pub morpho_vault_addresses: BTreeMap<String, Vec<String>>,
     pub spark: bool,
     pub maple: bool,
     pub fluid: bool,
@@ -80,8 +77,6 @@ impl Default for EvmProtocolConfig {
             gmx_oracle_url: "https://arbitrum-api-fallback.gmxinfra.io".into(),
             morpho: true,
             morpho_api_url: "https://api.morpho.org/graphql".into(),
-            morpho_market_ids: BTreeMap::new(),
-            morpho_vault_addresses: BTreeMap::new(),
             spark: true,
             maple: true,
             fluid: true,
@@ -199,7 +194,6 @@ impl EvmConfig {
             "max_positions_per_wallet must be between 1 and 10000"
         );
         self.validate_v4_hints()?;
-        self.validate_morpho_hints(chain_id)?;
         let mut markets = std::collections::HashSet::new();
         for market in &self.protocols.aave_markets {
             ensure!(
@@ -290,53 +284,6 @@ impl EvmConfig {
 }
 
 impl EvmConfig {
-    fn validate_morpho_hints(&self, chain_id: u64) -> Result<()> {
-        let protocols = &self.protocols;
-        if protocols.morpho_market_ids.is_empty() && protocols.morpho_vault_addresses.is_empty() {
-            return Ok(());
-        }
-        ensure!(
-            chain_id == 56 && protocols.morpho,
-            "Configured Morpho coverage requires the BSC Morpho reader"
-        );
-        let mut total = 0usize;
-        for (hints, markets) in [
-            (&protocols.morpho_market_ids, true),
-            (&protocols.morpho_vault_addresses, false),
-        ] {
-            ensure!(hints.len() <= 1000, "Too many configured Morpho wallets");
-            let mut owners = BTreeSet::new();
-            for (owner, ids) in hints {
-                ensure!(
-                    valid_ethereum_address(owner) && owners.insert(owner.to_ascii_lowercase()),
-                    "Invalid or duplicate configured Morpho wallet"
-                );
-                ensure!(
-                    !ids.is_empty() && ids.len() <= protocols.max_positions_per_wallet,
-                    "Invalid number of configured Morpho identities for wallet"
-                );
-                let mut unique = BTreeSet::new();
-                for id in ids {
-                    let valid = if markets {
-                        id.starts_with("0x")
-                            && id
-                                .parse::<alloy_primitives::B256>()
-                                .is_ok_and(|id| !id.is_zero())
-                    } else {
-                        valid_ethereum_address(id) && !id[2..].bytes().all(|b| b == b'0')
-                    };
-                    ensure!(
-                        valid && unique.insert(id.to_ascii_lowercase()),
-                        "Invalid or duplicate configured Morpho identity"
-                    );
-                }
-                total += ids.len();
-                ensure!(total <= 10000, "Too many configured Morpho identities");
-            }
-        }
-        Ok(())
-    }
-
     fn validate_v4_hints(&self) -> Result<()> {
         use alloy_primitives::U256;
         use std::{collections::BTreeSet, str::FromStr};

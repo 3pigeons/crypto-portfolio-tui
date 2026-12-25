@@ -14,7 +14,7 @@ A chain is enabled by listing its identifier in a top-level wallet's `chains` ar
 | `base` | ETH and curated/configured ERC-20s; Aave; Compound III; Morpho; Uniswap v3/v4 |
 | `arbitrum` | ETH and curated/configured ERC-20s; Aave; Compound III; Morpho; Uniswap v3/v4; GMX v2 GM/GLV pools |
 | `avalanche` | AVAX and curated/configured ERC-20s; Aave; Uniswap v3/v4; GMX v2 GM/GLV pools |
-| `bsc` | BNB and curated/configured ERC-20s; Venus; Aave; Morpho Blue and Vault V1; PancakeSwap v3 with supported farm custody; Uniswap v3/v4 |
+| `bsc` | BNB and curated/configured ERC-20s; Venus; Aave; PancakeSwap v3 with supported farm custody; Uniswap v3/v4 |
 | `monad` | MON and curated/configured ERC-20s; current native MON delegations; Aave; Neverland; Curvance; Morpho; Uniswap v3/v4 |
 | `robinhood` | ETH and issuer/curated/configured ERC-20s; Morpho; Uniswap v3/v4 |
 | `hyperliquid` | HyperCore spot, perpetuals, vault deposits, staking and supported account modes |
@@ -55,7 +55,7 @@ Aave, SparkLend, Compound, Morpho, Venus, Neverland and Curvance readers account
 
 Ethereum Curve and Convex include LP principal and supported claimable rewards on open positions. Rewards left after a wallet fully exits a Curve gauge or Convex pool are outside coverage. Pendle continues to include supported claims after exit.
 
-For an enabled Morpho reader, an explicit unsupported-chain API response before the first validated inventory leaves Morpho coverage unknown while other validated readers can publish a partial batch. Network/transient errors still fail collection. After an inventory has been validated, an unsupported response also fails collection so learned claims and their freshness are retained. BSC disables Morpho by default because its public API does not index chain 56. Set `morpho = true` and list wallet-specific `morpho_market_ids` for Blue markets or `morpho_vault_addresses` for Vault V1 positions to read known positions directly. Configured mode reports the rest of the Morpho inventory as unknown.
+For an enabled Morpho reader, an explicit unsupported-chain API response before the first validated inventory leaves Morpho coverage unknown while other validated readers can publish a partial batch. Network/transient errors still fail collection. After an inventory has been validated, an unsupported response also fails collection so learned claims and their freshness are retained.
 
 Direct Uniswap v3 positions include supported principal, fees and owed tokens. V4 discovery may require a configured NFT indexer on some chains. Per-wallet `uniswap_v4_nft_ids` can supply identity hints. Exact current count and canonical-block ownership must prove a complete inventory; stale hints do not add holdings. A held claim can remain unpriced when a complete ID set cannot be established. Custom-hook v4 positions remain unpriced even when core components are visible. Uniswap v2 requires explicitly configured canonical pair addresses; automatic pair discovery is not included. Aerodrome is not integrated on Base.
 

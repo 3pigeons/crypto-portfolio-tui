@@ -81,7 +81,7 @@ If startup is slow with many Solana wallets, see [how to configure a Helius RPC]
 | `base` | Aave; Compound III; Morpho; Uniswap v3/v4 |
 | `arbitrum` | Aave; Compound III; Morpho; Uniswap v3/v4; GMX v2 GM/GLV pools |
 | `avalanche` | Aave; Uniswap v3/v4; GMX v2 GM/GLV pools |
-| `bsc` | Venus; Aave; Morpho Blue and Vault V1; PancakeSwap v3 with supported farm custody; Uniswap v3/v4 |
+| `bsc` | Venus; Aave; PancakeSwap v3 with supported farm custody; Uniswap v3/v4 |
 | `monad` | Current native MON delegations (withdrawals excluded); Aave; Neverland; Curvance; Morpho; Uniswap v3/v4 |
 | `robinhood` | Morpho; Uniswap v3/v4; issuer token identities |
 | `hyperliquid` | HyperCore spot, perpetuals, vault deposits, staking and supported account modes |

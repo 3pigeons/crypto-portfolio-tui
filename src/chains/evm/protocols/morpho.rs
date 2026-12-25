@@ -40,68 +40,6 @@ pub(super) struct Discovery {
 }
 
 impl Evm {
-    pub(super) fn has_configured_morpho(&self) -> bool {
-        let protocols = &self.config.protocols;
-        !protocols.morpho_market_ids.is_empty() || !protocols.morpho_vault_addresses.is_empty()
-    }
-
-    pub(super) async fn configured_morpho(&self, block: &Block) -> Result<Discovery> {
-        let mut inventory = Discovery::default();
-        let mut vaults = BTreeMap::<String, BTreeSet<usize>>::new();
-        for (index, wallet) in self.config.wallets.iter().enumerate() {
-            if let Some((_, ids)) = self
-                .config
-                .protocols
-                .morpho_market_ids
-                .iter()
-                .find(|(owner, _)| owner.eq_ignore_ascii_case(&wallet.address))
-            {
-                for id in ids {
-                    inventory.markets.push((index, id.parse()?));
-                }
-            }
-            if let Some((_, contracts)) = self
-                .config
-                .protocols
-                .morpho_vault_addresses
-                .iter()
-                .find(|(owner, _)| owner.eq_ignore_ascii_case(&wallet.address))
-            {
-                for contract in contracts {
-                    vaults
-                        .entry(contract.to_ascii_lowercase())
-                        .or_default()
-                        .insert(index);
-                }
-            }
-        }
-        let mut calls = Vec::new();
-        for contract in vaults.keys() {
-            calls.extend(self.morpho_factory_calls(contract.parse()?)?);
-        }
-        let verified = self.multicall(&calls, block).await?;
-        for ((contract, owners), results) in vaults
-            .into_iter()
-            .zip(verified.chunks_exact(self.morpho_factory_width()?))
-        {
-            let (v1, v2) = self.morpho_factory_membership(results)?;
-            ensure!(
-                v1 ^ v2,
-                "Configured Morpho vault has no unique canonical factory"
-            );
-            let version = if v1 { 1 } else { 2 };
-            let mut spec = VaultSpec::new(
-                &contract,
-                "Morpho Vaults",
-                format!("Vault V{version} {}…{}", &contract[..8], &contract[38..]),
-            );
-            spec.trusted_underlying = false;
-            spec.owners = Some(owners);
-            inventory.vaults.push(spec);
-        }
-        Ok(inventory)
-    }
-
     pub(super) fn morpho_chain_unsupported(&self, responses: &[serde_json::Value]) -> bool {
         !responses.is_empty()
             && responses.iter().all(|response| {
@@ -460,13 +398,8 @@ impl Evm {
                 address(params.oracle),
             ];
             position.details = format!(
-                "Morpho Blue market {id:#x} · quantities at block {}. Interest uses the market IRM at that block and Morpho's Taylor/virtual-share rounding; borrow assets round up. External Merkl rewards are excluded. {}",
-                block.number,
-                if !self.has_configured_morpho() {
-                    "Inventory is discovered via Morpho's API and can lag new positions."
-                } else {
-                    "Coverage is limited to the configured market IDs."
-                }
+                "Morpho Blue market {id:#x} · quantities at block {}. Interest uses the market IRM at that block and Morpho's Taylor/virtual-share rounding; borrow assets round up. External Merkl rewards are excluded. Inventory is discovered via Morpho's API and can lag new positions.",
+                block.number
             );
             position.liquidation_ltv = crate::chains::evm::abi::amount(params.lltv, 18).ok();
             if !position.legs.is_empty() {

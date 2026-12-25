@@ -260,15 +260,7 @@ others_below_percent = "1.0"
 # max_positions_per_wallet = 1000
 # Optional Blockscout-compatible v4 NFT inventory service:
 # uniswap_v4_indexer_url = "https://YOUR_BSC_INDEXER/api/v2"
-# Enable Morpho Blue and Vault V1 for configured positions or a compatible inventory API.
-# morpho = false
-# morpho_api_url = "https://YOUR_BSC_MORPHO_DISCOVERY/graphql"
 # Pancake v2/Infinity and farm incentives, Venus staking/vaults/spokes are excluded.
-# Wallet -> Blue market IDs. Set morpho = true. This scopes coverage to this list.
-# [chains.bsc.protocols.morpho_market_ids]
-# "0xYOUR_40_HEX_CHARACTER_ADDRESS" = ["0xYOUR_64_HEX_CHARACTER_MARKET_ID"]
-# [chains.bsc.protocols.morpho_vault_addresses]
-# "0xYOUR_40_HEX_CHARACTER_ADDRESS" = ["0xYOUR_40_HEX_CHARACTER_V1_VAULT_ADDRESS"]
 
 # Robinhood Chain mainnet (4663); native currency is ETH.
 # [chains.robinhood]

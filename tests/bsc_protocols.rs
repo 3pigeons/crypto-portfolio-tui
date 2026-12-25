@@ -128,7 +128,6 @@ registry_url="{url}/tokens"
 api_url="{url}"
 [chains.bsc.protocols]
 aave=false
-morpho=false
 uniswap_v3=false
 uniswap_v4=false
 venus={venus}
