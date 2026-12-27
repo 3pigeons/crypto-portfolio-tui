@@ -96,7 +96,7 @@ Each active chain refreshes independently. Chain and wallet selection pauses por
 
 Live stacked bars show portfolio composition over time with stable asset colors. Filters apply to tables and charts together. Small allocations can be grouped under Others and expanded for inspection.
 
-Press `s` to save a durable historical observation. The request refreshes all configured chains and wallets, captures the completed all-chain bar, and restores the selected collection scope. Press `t` to browse saved net worth, allocation and supported recent wallet activity. Snapshots survive restarts; live refreshes do not automatically create historical points.
+Press `s` to save a durable historical observation. The app saves the latest balances for all configured wallets. During startup, it waits for the first readings from wallets that are still loading. Press `t` to browse saved net worth, allocation and supported recent wallet activity. Snapshots survive restarts; live refreshes do not automatically create historical points.
 
 | Key | Action |
 | --- | --- |
@@ -105,7 +105,7 @@ Press `s` to save a durable historical observation. The request refreshes all co
 | `Enter` | Inspect or expand the focused selection |
 | `c` / `w` | Filter chain / wallet |
 | `i` | Chain status and grouped issue details |
-| `s` | Queue a historical snapshot; press again while waiting to cancel |
+| `s` | Save a historical snapshot or cancel a queued save |
 | `t` | Switch live / history |
 | `r` | Refresh the active data view |
 | `q` | Close an open status/legend window; otherwise quit |

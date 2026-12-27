@@ -26,7 +26,7 @@ These describe the code as it exists, including waits that could be removed late
 
 The per-chain graphs below run only for the active live selection. An excluded chain waits without head polling, a head subscription or portfolio requests. Selecting a wallet restricts the adapter's configured addresses before its discovery graph and balance batches; shared chain-wide directories and guards remain required. Existing requests finish in their original scope, and paused holdings retain their original observation times. Selecting another scope requests an immediate refresh while reusing session readers and shared metadata.
 
-In-app snapshots temporarily run every chain graph for all configured wallets, wait for a validated full batch from each chain under the capture request ID, then restore the selected scope. Completed chains pause head updates until the capture is frozen or cancelled. One-shot CLI collection is always all configured wallets/chains. [Scope ownership and publication](../architecture.md#collection-scope).
+In-app snapshots use the latest committed readings for all configured wallets. A snapshot queued during bootstrap activates all-wallet collection only on chains with missing readings. One-shot CLI collection is always all configured wallets/chains. [Scope ownership and publication](../architecture.md#collection-scope).
 
 ## Configured v4 identity hints
 
@@ -136,7 +136,7 @@ Each chain document lists explicit endpoints, RPC/API methods, an ASCII DAG, bra
 `--historical` reads local files only and starts no chain workers. Toggling to history inside the live TUI keeps its existing live workers running and loads the recent-activity column as described below; saved-history reloads perform filesystem reads every five seconds. Neither mode automatically writes historical points. See [historical storage and controls](../../user/history.md).
 
 
-Pressing `s` queues an in-app snapshot until all configured chains have data, outstanding reads succeed, and the updates already running at request time have published. Session-only per-chain publication counters identify successful updates, including same-block refreshes; these counters are not serialized. Once eligible, the existing latest bar supplies the exact value and observation timestamp, and its matching sources are written on a background blocking task. The request does not call `head`, refresh adapters, request prices or replay discovery. Existing live workers continue their schedules; new refreshes do not continually extend the original wait. Press `s` again while waiting to cancel. This differs from `--snapshot`, which deliberately performs a fresh collection in a separate process.
+Pressing `s` saves the latest committed sources immediately when every configured wallet has a reading. This path makes no network requests. If readings are missing, the request waits for existing live work and activates any missing chains that the live selection had paused or narrowed to one wallet. When ready, the app freezes the committed sources with their original observation times, records the capture time, and writes the file in the background. Press `s` again while waiting to cancel. CLI `--snapshot` performs a fresh collection in a separate process.
 
 
 ## Compact chain status

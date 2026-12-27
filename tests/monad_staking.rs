@@ -8,7 +8,7 @@ use crypto_portfolio_tui::{
     config::{ChainSettings, Config},
     model::Portfolio,
     snapshots::{
-        PendingSnapshot,
+        SavedSnapshot,
         allocation::{Allocation, Grouping},
     },
     tracker::{self, ChainAdapter},
@@ -310,10 +310,8 @@ async fn first_collection_at_mainnet_height_produces_a_partial_bar_and_a_captura
     let p = tracker::snapshot(&fixture.config()).await.unwrap();
     assert!(p.errors.is_empty());
     assert_eq!(p.history.len(), 1);
-    let saved = PendingSnapshot::request(&p)
-        .capture_if_ready(&p)
-        .unwrap()
-        .unwrap();
+    assert!(p.chains_without_balances().is_empty());
+    let saved = SavedSnapshot::capture(&p, None, jiff::Timestamp::now()).unwrap();
     assert!(saved.point.partial);
     assert_eq!(
         saved.point.net_worth_usd,

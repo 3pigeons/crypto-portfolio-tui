@@ -13,11 +13,11 @@ crypto-portfolio-tui --config portfolio.toml --snapshot
 crypto-portfolio-tui --config portfolio.toml --snapshot --label "Month end"
 ```
 
-In the running TUI, **`s`** requests a fresh full-portfolio observation. All configured chains and wallets are refreshed, including those paused by the live selection or while browsing an older historical observation.
+In the running TUI, press **`s`** to save all configured wallets using their latest successful readings. If every wallet has loaded, the app saves immediately, including while fresh reads are in progress or some wallets are paused.
 
-Each chain must publish a validated all-wallet batch for this request. A refresh started before the request, or a wallet-only batch, cannot satisfy it. Completed chains wait while the others finish; failed reads retry through the normal cadence and keep the request queued. This prevents a fast chain from extending the wait indefinitely. Once all chains complete, the app freezes the latest all-chain bar for saving and restores the current live chain/wallet selection. Cancelling also restores that selection; already-started reads may still finish.
+If readings are missing, the app queues the snapshot and shows how many chains are ready. It reuses ongoing reads and temporarily enables all wallets on chains that still need data. A successful empty wallet counts as ready. If a missing chain reports an error, the waiting message shows it while the live workers retry on their usual schedule.
 
-When ready, the saved USD value and timestamp match the latest live bar. Each source retains its own observation time and block/slot. Existing token-price gaps and coverage notices stay exactly as represented in that bar; the request does not wait indefinitely for unsupported assets to acquire prices. This workflow avoids capturing half-loaded startup portfolios without adding user-facing coverage modes.
+The capture time records when the app assembled the snapshot. Each source retains its own observation time and block or slot. Failed refreshes that retained prior readings, token-price gaps, and coverage notices can make the saved snapshot partial. This workflow avoids capturing half-loaded startup portfolios without adding user-facing coverage modes.
 
 The app shows a persistent waiting message, then writes the file in the background and confirms its path. Press **`s` again while waiting to cancel**. Once writing has begun, repeated presses report that a save is already running. Quitting cancels a request that is still waiting. Historical mode reloads the file when saving completes. Demo sessions cannot save synthetic observations, and standalone `--historical` remains read-only.
 

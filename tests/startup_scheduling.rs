@@ -67,18 +67,10 @@ fn engine(fail_first_head: bool) -> (Engine, Arc<SlowBootstrap>) {
     .unwrap();
     (engine, adapter)
 }
-async fn wait(engine: &mut Engine, generation: u64) {
+async fn wait(engine: &mut Engine, samples: usize) {
     tokio::time::timeout(Duration::from_secs(1), async {
         loop {
-            if engine
-                .state
-                .borrow()
-                .refresh_generations
-                .get("solana")
-                .copied()
-                .unwrap_or(0)
-                >= generation
-            {
+            if engine.state.borrow().history.len() >= samples {
                 return;
             }
             engine.state.changed().await.unwrap();

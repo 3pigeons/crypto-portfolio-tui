@@ -100,10 +100,6 @@ pub struct SourceSnapshot {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Portfolio {
     pub collection: collection::CollectionStatus,
-    /// Session-only publication counters let queued captures wait for the
-    /// refreshes already in flight, even when they return the same block.
-    #[serde(skip)]
-    pub refresh_generations: BTreeMap<String, u64>,
     pub chains: BTreeMap<String, ChainStatus>,
     pub sources: BTreeMap<String, SourceSnapshot>,
     pub errors: BTreeMap<String, String>,

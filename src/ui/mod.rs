@@ -447,7 +447,7 @@ fn draw_live(
             account,
             if portfolio
                 .collection
-                .effective_scope()
+                .effective_scope(&source.chain)
                 .matches(&source.chain, &source.wallet)
             {
                 ""

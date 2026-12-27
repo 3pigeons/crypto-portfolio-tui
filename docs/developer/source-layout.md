@@ -182,7 +182,7 @@ src/
 │   ├── adapter.rs          ChainAdapter contract and runtime settings
 │   ├── registry.rs         Supported adapters and configured cadences
 │   ├── schedule.rs         Refresh-cursor advancement and regression handling
-│   ├── control.rs          Selection and temporary full-snapshot worker targets
+│   ├── control.rs          Selection and temporary snapshot collection targets
 │   ├── wallets.rs          Retained wallet-specific readers and shared transport
 │   ├── worker.rs           Active-scope bootstrap, head updates and refreshes
 │   ├── publication.rs      Apply results, acknowledge captures and record JSONL
