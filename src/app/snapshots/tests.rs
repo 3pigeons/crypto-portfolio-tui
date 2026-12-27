@@ -1,6 +1,8 @@
 use super::*;
-use crate::demo;
-use std::sync::atomic::{AtomicU64, Ordering};
+use crate::{demo, tracker::ChainRuntime};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::{sync::Arc, time::Duration};
+use tokio::sync::Semaphore;
 static NEXT: AtomicU64 = AtomicU64::new(0);
 fn directory() -> PathBuf {
     std::env::temp_dir().join(format!(
@@ -11,12 +13,12 @@ fn directory() -> PathBuf {
 }
 
 #[tokio::test]
-async fn background_save_keeps_bar_values_even_if_live_state_changes() {
+async fn background_save_keeps_captured_values_even_if_live_state_changes() {
     let path = directory();
     let store = SnapshotStore::new(path.clone());
     let mut current = demo::portfolio();
     let original_total = current.total();
-    let captured_at = current.history.back().unwrap().at;
+    let captured_at = jiff::Timestamp::now();
     let captured = SavedSnapshot::capture(&current, None, captured_at).unwrap();
     let task = tokio::task::spawn_blocking(move || write_live_snapshot(store, captured));
     current.sources.clear();
@@ -60,6 +62,9 @@ async fn background_save_reports_partial_coverage_and_disk_errors() {
 struct CaptureChain {
     chain: String,
     wallets: Vec<String>,
+    reads: Arc<AtomicU64>,
+    permits: Arc<Semaphore>,
+    fail: Arc<AtomicBool>,
 }
 #[async_trait::async_trait]
 impl crate::tracker::ChainAdapter for CaptureChain {
@@ -75,6 +80,14 @@ impl crate::tracker::ChainAdapter for CaptureChain {
         Ok(300_000_020)
     }
     async fn read_sources(&self, _: u64) -> Vec<crate::tracker::SourceResult> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.permits.acquire().await.unwrap().forget();
+        if self.fail.load(Ordering::SeqCst) {
+            return vec![(
+                format!("{}/snapshot", self.chain),
+                Err(anyhow::anyhow!("RPC timed out")),
+            )];
+        }
         self.wallets
             .iter()
             .map(|wallet| {
@@ -86,104 +99,184 @@ impl crate::tracker::ChainAdapter for CaptureChain {
             .collect()
     }
 }
-#[tokio::test]
-async fn in_app_capture_refreshes_all_wallets_saves_and_restores_selection_or_cancels() {
-    use crate::{model::collection::CollectionScope, tracker::ChainRuntime};
-    use std::{sync::Arc, time::Duration};
-    let path = directory();
-    let store = SnapshotStore::new(path.clone());
-    let runtimes = ["alpha", "beta"]
-        .into_iter()
+fn capture_chain(chain: &str, permits: usize) -> CaptureChain {
+    CaptureChain {
+        chain: chain.into(),
+        wallets: vec!["one".into(), "two".into()],
+        reads: Default::default(),
+        permits: Arc::new(Semaphore::new(permits)),
+        fail: Default::default(),
+    }
+}
+
+fn start(chains: &[&CaptureChain]) -> Engine {
+    let runtimes = chains
+        .iter()
         .map(|chain| ChainRuntime {
             collection: Default::default(),
-            id: chain.into(),
+            id: chain.chain.clone(),
             refresh_every: 100,
             poll_interval: Duration::from_secs(3600),
-            adapter: Arc::new(CaptureChain {
-                chain: chain.into(),
-                wallets: vec!["one".into(), "two".into()],
-            }),
+            adapter: Arc::new((*chain).clone()),
         })
         .collect();
-    let mut engine = Engine::start(runtimes, None).unwrap();
-    let selected = CollectionScope {
-        chain: Some("alpha".into()),
-        wallet: Some("one".into()),
-    };
-    engine.select_scope(selected.clone());
-    let mut view = View::default();
-    let mut capture = SnapshotCapture::default();
-    capture.request(&mut view, false, Some(&engine));
-    // Refresh progress is event-driven. Do not spin on an unchanged portfolio
-    // while waiting for the workers to publish their full-wallet batches.
-    let refreshed = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let state = engine.state.borrow_and_update().clone();
-            capture.poll(&mut view, &state, &store, Some(&engine)).await;
-            if capture.pending.is_none() {
-                break;
-            }
-            engine.state.changed().await.unwrap();
-        }
-    })
-    .await;
-    assert!(
-        refreshed.is_ok(),
-        "Snapshot refresh timed out: collection={:?}, errors={:?}, notice={:?}",
-        engine.state.borrow().collection,
-        engine.state.borrow().errors,
-        view.visible_snapshot_notice().map(|notice| &notice.message),
-    );
-    // The writer syncs both the file and directory to disk. Give that blocking
-    // work its own watchdog and poll on UI-like ticks rather than busy-yielding.
-    let written = tokio::time::timeout(Duration::from_secs(30), async {
-        let mut tick = tokio::time::interval(Duration::from_millis(10));
-        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        while capture.writing.is_some() {
-            tick.tick().await;
-            let state = engine.state.borrow_and_update().clone();
-            capture.poll(&mut view, &state, &store, Some(&engine)).await;
-        }
-    })
-    .await;
-    assert!(
-        written.is_ok(),
-        "Snapshot disk write timed out: notice={:?}",
-        view.visible_snapshot_notice().map(|notice| &notice.message),
-    );
-    assert!(
-        view.visible_snapshot_notice()
-            .unwrap()
-            .message
-            .starts_with("Saved snapshot:"),
-        "Snapshot save failed: {:?}",
-        view.visible_snapshot_notice().map(|notice| &notice.message),
-    );
-    let files: Vec<_> = std::fs::read_dir(&path).unwrap().collect();
-    assert_eq!(files.len(), 1);
-    let saved: SavedSnapshot =
-        serde_json::from_reader(std::fs::File::open(files[0].as_ref().unwrap().path()).unwrap())
-            .unwrap();
-    assert_eq!(saved.sources.len(), 4);
+    Engine::start(runtimes, None).unwrap()
+}
+
+async fn wait(engine: &mut Engine, ready: impl Fn(&Portfolio) -> bool) {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let state = engine.state.borrow_and_update().clone();
-            if state.collection.snapshot.is_none() && state.collection.scope == selected {
+            if ready(&engine.state.borrow_and_update()) {
                 break;
             }
             engine.state.changed().await.unwrap();
         }
     })
     .await
-    .unwrap();
-    capture.request(&mut view, false, Some(&engine));
-    capture.request(&mut view, false, Some(&engine));
-    assert!(capture.pending.is_none());
+    .expect("Expected collection state");
+}
+
+async fn saved(
+    capture: &mut SnapshotCapture,
+    view: &mut View,
+    store: &SnapshotStore,
+    engine: &Engine,
+) -> SavedSnapshot {
+    // The writer fsyncs the file and directory. Keep the disk watchdog
+    // independent of the mock adapters and collection timing.
+    tokio::time::timeout(Duration::from_secs(30), async {
+        let mut ticks = tokio::time::interval(Duration::from_millis(10));
+        while capture.writing.is_some() {
+            ticks.tick().await;
+            let state = engine.state.borrow().clone();
+            capture.poll(view, &state, store, Some(engine)).await;
+        }
+    })
+    .await
+    .expect("Snapshot disk write timed out");
+    let notice = &view.visible_snapshot_notice().unwrap().message;
+    assert!(notice.starts_with("Saved snapshot:"), "{notice}");
+    let files: Vec<_> = std::fs::read_dir(store.directory()).unwrap().collect();
+    assert_eq!(files.len(), 1);
+    serde_json::from_reader(std::fs::File::open(files[0].as_ref().unwrap().path()).unwrap())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn loaded_snapshot_writes_immediately_while_a_refresh_is_blocked() {
+    let path = directory();
+    let store = SnapshotStore::new(path.clone());
+    let alpha = capture_chain("alpha", 1);
+    let mut engine = start(&[&alpha]);
+    wait(&mut engine, |p| p.sources.len() == 2).await;
+    engine.refresh_now();
+    wait(&mut engine, |p| p.chains["alpha"].refreshing).await;
+    let current = engine.state.borrow().clone();
+    let requested_at = jiff::Timestamp::now();
+    let mut view = View::default();
+    let mut capture = SnapshotCapture::default();
+
+    capture.request(&mut view, false, Some(&engine), &store);
+    assert!(!capture.pending);
+    assert!(capture.writing.is_some());
+    let snapshot = saved(&mut capture, &mut view, &store, &engine).await;
+    assert!(engine.state.borrow().chains["alpha"].refreshing);
+    assert!(engine.state.borrow().collection.snapshot.is_none());
+    assert_eq!(alpha.reads.load(Ordering::SeqCst), 2);
+    assert_eq!(snapshot.point.net_worth_usd, current.total());
+    assert!(snapshot.point.captured_at >= requested_at);
+    for (key, source) in snapshot.sources {
+        assert_eq!(source.fetched_at, current.sources[&key].fetched_at);
+    }
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[tokio::test]
+async fn queued_snapshot_reuses_the_first_in_flight_refresh_and_can_be_cancelled() {
+    let path = directory();
+    let store = SnapshotStore::new(path.clone());
+    let alpha = capture_chain("alpha", 1);
+    let beta = capture_chain("beta", 0);
+    let mut engine = start(&[&alpha, &beta]);
+    let mut view = View::default();
+    let mut capture = SnapshotCapture::default();
+
+    capture.request(&mut view, false, Some(&engine), &store);
+    assert!(capture.pending);
+    assert!(
+        view.visible_snapshot_notice()
+            .unwrap()
+            .message
+            .contains("0 of 2 chains ready")
+    );
+    capture.request(&mut view, false, Some(&engine), &store);
+    assert!(!capture.pending);
     assert!(
         view.visible_snapshot_notice()
             .unwrap()
             .message
             .contains("cancelled")
     );
+    assert!(!path.exists());
+
+    wait(&mut engine, |p| {
+        p.sources.len() == 2 && p.chains["beta"].refreshing
+    })
+    .await;
+    capture.request(&mut view, false, Some(&engine), &store);
+    assert!(capture.pending);
+    assert!(
+        view.visible_snapshot_notice()
+            .unwrap()
+            .message
+            .contains("1 of 2 chains ready")
+    );
+    assert!(!path.exists());
+    beta.permits.add_permits(1);
+    wait(&mut engine, |p| p.sources.len() == 4).await;
+    let current = engine.state.borrow().clone();
+    capture
+        .poll(&mut view, &current, &store, Some(&engine))
+        .await;
+    assert!(!capture.pending);
+    let snapshot = saved(&mut capture, &mut view, &store, &engine).await;
+    assert_eq!(snapshot.sources.len(), 4);
+    assert_eq!(snapshot.point.net_worth_usd, current.total());
+    assert_eq!(alpha.reads.load(Ordering::SeqCst), 1);
+    assert_eq!(beta.reads.load(Ordering::SeqCst), 1);
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[tokio::test]
+async fn queued_snapshot_reports_a_missing_chain_failure_until_it_recovers() {
+    let path = directory();
+    let store = SnapshotStore::new(path.clone());
+    let alpha = capture_chain("alpha", 1);
+    alpha.fail.store(true, Ordering::SeqCst);
+    let mut engine = start(&[&alpha]);
+    let mut view = View::default();
+    let mut capture = SnapshotCapture::default();
+    capture.request(&mut view, false, Some(&engine), &store);
+    wait(&mut engine, |p| p.errors.contains_key("alpha/snapshot")).await;
+    let failed = engine.state.borrow().clone();
+    capture
+        .poll(&mut view, &failed, &store, Some(&engine))
+        .await;
+    assert!(capture.pending);
+    assert!(!path.exists());
+    let notice = view.visible_snapshot_notice().unwrap();
+    assert!(notice.warning && notice.message.contains("alpha · RPC timed out"));
+
+    alpha.fail.store(false, Ordering::SeqCst);
+    alpha.permits.add_permits(1);
+    engine.refresh_now();
+    wait(&mut engine, |p| p.sources.len() == 2).await;
+    let current = engine.state.borrow().clone();
+    capture
+        .poll(&mut view, &current, &store, Some(&engine))
+        .await;
+    let snapshot = saved(&mut capture, &mut view, &store, &engine).await;
+    assert!(!snapshot.point.partial);
+    assert_eq!(snapshot.sources.len(), 2);
     std::fs::remove_dir_all(path).unwrap();
 }

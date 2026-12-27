@@ -1,4 +1,4 @@
-//! Apply completed scopes and acknowledge full-portfolio snapshot requests.
+//! Apply completed collection scopes.
 //! Recording and UI publication consume only the resulting committed state.
 use super::{control::Control, worker::Event};
 use crate::model::Portfolio;
@@ -10,7 +10,6 @@ pub(super) async fn publish(
     mut portfolio: Portfolio,
     state: watch::Sender<Portfolio>,
     mut events: mpsc::Receiver<Event>,
-    control: watch::Sender<Control>,
     mut changes: watch::Receiver<Control>,
     mut recording: Option<File>,
 ) {
@@ -60,20 +59,9 @@ pub(super) async fn publish(
                     if portfolio.apply_scoped_batch(&chain, scope.wallet.as_deref(), sources) {
                         baseline.record(elapsed);
                         portfolio.errors.remove(&format!("{chain}/initial"));
-                        if let Some(id) = scope.snapshot {
-                            control.send_if_modified(|intent| {
-                                if let Some(request) = &mut intent.snapshot
-                                    && request.id == id
-                                {
-                                    return request.completed.insert(chain.clone());
-                                }
-                                false
-                            });
-                            portfolio.collection.snapshot = control.borrow().snapshot.clone();
-                        }
                         // A late publication outside the new selection updates
                         // its cache, without adding an unchanged focused bar.
-                        let selected = portfolio.collection.effective_scope();
+                        let selected = portfolio.collection.effective_scope(&chain);
                         if portfolio.collection.chain_active(&chain)
                             && scope
                                 .wallet

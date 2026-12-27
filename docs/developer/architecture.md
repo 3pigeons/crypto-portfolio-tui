@@ -60,7 +60,7 @@ Live chain/wallet selection -> Engine::select_scope
 
 `model/publication.rs` validates the incoming scope and replaces only its sources. Paused wallet values retain their original timestamps and may have different cursors from refreshed wallets. The model leaves the chain's aggregate state cursor unset when those on-chain cursors differ; no shared state point is claimed for mixed-slot observations. Inactive-source errors remain visible but do not block the selected scope's live bars. The all-chain headline explicitly includes paused data.
 
-A snapshot request overrides collection with all chains/all wallets. Each chain acknowledges one validated full-wallet batch under that request ID and then waits. Older in-flight batches and scoped batches cannot acknowledge the request. The application freezes the completed bar, restores the latest selected scope, and writes the frozen observation in the background. Cancellation restores selection as well. Failed batches retain values and do not acknowledge completion. CLI collection remains independent of TUI selection.
+In-app capture freezes the latest committed sources when every configured wallet has a reading. During bootstrap, a queued capture temporarily activates full-wallet collection on chains with missing readings. Full-wallet reads already in flight satisfy the same requirement. Workers follow the latest selection as each chain becomes ready or the request is cancelled. Historical writes run in the background. CLI collection remains independent of TUI selection.
 
 ## Request techniques
 

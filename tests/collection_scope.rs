@@ -2,7 +2,6 @@
 mod fixture;
 use crypto_portfolio_tui::{
     model::{Portfolio, collection::CollectionScope},
-    snapshots::PendingSnapshot,
     tracker::Engine,
 };
 use fixture::{ScopedChain, source, wait};
@@ -148,144 +147,56 @@ async fn a_started_refresh_finishes_in_its_original_scope_after_navigation() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn snapshots_require_new_full_wallet_publications_freeze_completed_chains_and_restore_focus()
-{
-    let (mut engine, alpha, beta) = started().await;
-    engine.select_scope(scope(Some("alpha"), Some("alice")));
-    wait(&mut engine, |p| {
-        p.collection.scope.wallet.is_some()
-            && alpha.calls.last() == ["alice"]
-            && !p.chains["alpha"].refreshing
-    })
-    .await;
-    let older = alpha.calls.block(Some("alice"));
-    let reads = alpha.calls.count();
-    engine.refresh_now();
-    wait(&mut engine, |_| alpha.calls.count() > reads).await;
-    let full = alpha.calls.block(None);
-    let id = engine.begin_snapshot();
-    let request = PendingSnapshot::after_full_refresh(&engine.state.borrow(), id);
-    older.notify_one();
-    wait(&mut engine, |p| {
-        alpha.calls.last() == ["alice", "bob"]
-            && p.collection
-                .snapshot
-                .as_ref()
-                .is_some_and(|snapshot| snapshot.completed.contains("beta"))
-    })
-    .await;
-    assert_eq!(request.waiting_for(&engine.state.borrow()), ["alpha"]);
-    assert!(
-        request
-            .capture_if_ready(&engine.state.borrow())
-            .unwrap()
-            .is_none()
-    );
-    let beta_reads = beta.calls.count();
-    let beta_heads = beta.calls.heads.load(Ordering::SeqCst);
-    tokio::time::advance(Duration::from_secs(1)).await;
-    settle().await;
-    assert_eq!(beta.calls.count(), beta_reads);
-    assert_eq!(beta.calls.heads.load(Ordering::SeqCst), beta_heads);
-    full.notify_one();
-    wait(&mut engine, |p| request.waiting_for(p).is_empty()).await;
-    let saved = request
-        .capture_if_ready(&engine.state.borrow())
-        .unwrap()
-        .unwrap();
-    assert_eq!(saved.sources.len(), 4);
-    assert_eq!(
-        saved.point.net_worth_usd,
-        engine.state.borrow().history.back().unwrap().total_usd
-    );
-    assert_eq!(
-        saved.point.captured_at,
-        engine.state.borrow().history.back().unwrap().at
-    );
-    engine.finish_snapshot(id);
-    wait(&mut engine, |p| {
-        p.collection.snapshot.is_none()
-            && p.collection.has_paused()
-            && alpha.calls.last() == ["alice"]
-            && !p.chains["alpha"].refreshing
-    })
-    .await;
-    assert_eq!(beta.calls.count(), beta_reads);
-}
-
-#[tokio::test(start_paused = true)]
-async fn failed_or_invalid_snapshot_batches_retry_without_freezing_the_failed_chain() {
-    for invalid in [false, true] {
-        let (mut engine, alpha, beta) = started().await;
-        engine.select_scope(scope(Some("alpha"), None));
-        wait(&mut engine, |p| {
-            p.collection.scope.chain.as_deref() == Some("alpha")
-        })
-        .await;
-        if invalid {
-            beta.calls.invalid_slot.store(true, Ordering::SeqCst);
-        } else {
-            beta.calls.fail.store(true, Ordering::SeqCst);
-        }
-        let id = engine.begin_snapshot();
-        let request = PendingSnapshot::after_full_refresh(&engine.state.borrow(), id);
-        wait(&mut engine, |p| {
-            p.errors.contains_key("beta/snapshot")
-                && p.collection
-                    .snapshot
-                    .as_ref()
-                    .is_some_and(|snapshot| snapshot.completed.contains("alpha"))
-        })
-        .await;
-        assert!(
-            request
-                .capture_if_ready(&engine.state.borrow())
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(engine.state.borrow().sources.len(), 4);
-        let alpha_reads = alpha.calls.count();
-        beta.calls.fail.store(false, Ordering::SeqCst);
-        beta.calls.invalid_slot.store(false, Ordering::SeqCst);
-        engine.refresh_now();
-        wait(&mut engine, |p| request.waiting_for(p).is_empty()).await;
-        assert!(
-            request
-                .capture_if_ready(&engine.state.borrow())
-                .unwrap()
-                .is_some()
-        );
-        assert_eq!(alpha.calls.count(), alpha_reads);
-        engine.finish_snapshot(id);
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn cancelling_a_capture_restores_the_latest_selection_and_does_not_cancel_started_reads() {
-    let (mut engine, alpha, beta) = started().await;
+async fn snapshot_collection_activates_only_chains_missing_wallet_balances() {
+    let alpha = ScopedChain::new("alpha", &["alice", "bob"]);
+    let beta = ScopedChain::new("beta", &["alice", "charlie"]);
+    let mut engine = Engine::start(vec![alpha.runtime(), beta.runtime()], None).unwrap();
     engine.select_scope(scope(Some("alpha"), None));
+    wait(&mut engine, |p| p.sources.len() == 2).await;
+    let alpha_reads = alpha.calls.count();
+    let waiting = engine.state.borrow().chains_without_balances();
+    assert_eq!(waiting, ["beta".to_owned()].into());
+    engine.set_snapshot_chains(waiting);
+    wait(&mut engine, |p| p.chains_without_balances().is_empty()).await;
+    assert_eq!(beta.calls.last(), ["alice", "charlie"]);
+    assert_eq!(alpha.calls.count(), alpha_reads);
+
+    let beta_heads = beta.calls.heads.load(Ordering::SeqCst);
+    engine.set_snapshot_chains(Default::default());
     wait(&mut engine, |p| {
-        p.collection.scope.chain.as_deref() == Some("alpha")
+        p.collection.snapshot.is_none() && p.collection.has_paused()
     })
     .await;
+    tokio::time::advance(Duration::from_millis(500)).await;
+    settle().await;
+    assert_eq!(beta.calls.count(), 1);
+    assert_eq!(beta.calls.heads.load(Ordering::SeqCst), beta_heads);
+}
+
+#[tokio::test(start_paused = true)]
+async fn cancelling_snapshot_collection_restores_the_latest_selection_and_finishes_started_reads() {
+    let alpha = ScopedChain::new("alpha", &["alice", "bob"]);
+    let beta = ScopedChain::new("beta", &["alice", "charlie"]);
+    let mut engine = Engine::start(vec![alpha.runtime(), beta.runtime()], None).unwrap();
+    engine.select_scope(scope(Some("alpha"), None));
+    wait(&mut engine, |p| p.sources.len() == 2).await;
     let gate = beta.calls.block(None);
-    let reads = beta.calls.count();
-    let id = engine.begin_snapshot();
-    wait(&mut engine, |_| beta.calls.count() > reads).await;
+    engine.set_snapshot_chains(engine.state.borrow().chains_without_balances());
+    wait(&mut engine, |_| beta.calls.count() == 1).await;
+
     engine.select_scope(scope(Some("alpha"), Some("bob")));
-    engine.finish_snapshot(id);
+    engine.set_snapshot_chains(Default::default());
     gate.notify_one();
     wait(&mut engine, |p| {
         p.collection.snapshot.is_none()
             && p.collection.scope.wallet.as_deref() == Some("bob")
             && alpha.calls.last() == ["bob"]
-            && !p.chains["beta"].refreshing
+            && p.sources.len() == 4
     })
     .await;
-    let reads = beta.calls.count();
     tokio::time::advance(Duration::from_millis(500)).await;
     settle().await;
-    assert_eq!(beta.calls.count(), reads);
+    assert_eq!(beta.calls.count(), 1);
 }
 
 #[test]

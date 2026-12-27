@@ -104,8 +104,6 @@ impl Portfolio {
             source.chain != chain || wallet.is_some_and(|wallet| source.wallet != wallet)
         });
         self.sources.extend(staged);
-        let generation = self.refresh_generations.entry(chain.into()).or_default();
-        *generation = generation.saturating_add(1);
         self.chains.entry(chain.into()).or_default().snapshot_cursor = if wallet.is_none() {
             shared_slot
         } else {

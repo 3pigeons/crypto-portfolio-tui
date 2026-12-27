@@ -1,7 +1,7 @@
 //! Queue, cancel and persist a capture without blocking the UI event loop.
 use crate::{
     model::Portfolio,
-    snapshots::{PendingSnapshot, SavedSnapshot, SnapshotStore},
+    snapshots::{SavedSnapshot, SnapshotStore},
     tracker::Engine,
     ui::View,
 };
@@ -20,11 +20,17 @@ fn write_live_snapshot(store: SnapshotStore, snapshot: SavedSnapshot) -> Result<
 
 #[derive(Default)]
 pub(super) struct SnapshotCapture {
-    pending: Option<PendingSnapshot>,
+    pending: bool,
     writing: Option<JoinHandle<Result<SnapshotReceipt>>>,
 }
 impl SnapshotCapture {
-    pub fn request(&mut self, view: &mut View, demo: bool, engine: Option<&Engine>) {
+    pub fn request(
+        &mut self,
+        view: &mut View,
+        demo: bool,
+        engine: Option<&Engine>,
+        store: &SnapshotStore,
+    ) {
         if demo {
             view.show_snapshot_notice(
                 "Demo data is not saved to your historical archive.".into(),
@@ -38,21 +44,65 @@ impl SnapshotCapture {
             );
         } else if self.writing.is_some() {
             view.show_snapshot_notice("A snapshot is already being saved.".into(), false);
-        } else if self.pending.is_some() {
-            if let Some(id) = self.pending.as_ref().and_then(PendingSnapshot::refresh_id)
-                && let Some(engine) = engine
-            {
-                engine.finish_snapshot(id);
+        } else if self.pending {
+            if let Some(engine) = engine {
+                engine.set_snapshot_chains(Default::default());
             }
-            self.pending = None;
+            self.pending = false;
             view.show_snapshot_notice("Snapshot request cancelled.".into(), false);
         } else if let Some(engine) = engine {
-            let current = engine.state.borrow().clone();
-            let request = PendingSnapshot::after_full_refresh(&current, engine.begin_snapshot());
-            view.show_snapshot_notice(request.message(&current), false);
-            self.pending = Some(request);
+            self.capture_or_queue(view, &engine.state.borrow(), store, engine);
         }
     }
+
+    fn capture_or_queue(
+        &mut self,
+        view: &mut View,
+        state: &Portfolio,
+        store: &SnapshotStore,
+        engine: &Engine,
+    ) {
+        let waiting = state.chains_without_balances();
+        if !waiting.is_empty() {
+            let error = state.errors.iter().find_map(|(key, message)| {
+                let (chain, source) = key.split_once('/')?;
+                (source != "initial" && waiting.contains(chain))
+                    .then(|| format!("{chain} · {message}"))
+            });
+            let warning = error.is_some();
+            let detail = error.unwrap_or_else(|| {
+                let names = waiting.iter().map(String::as_str).collect::<Vec<_>>();
+                format!("Waiting for {}", names.join(", "))
+            });
+            let chains = state.chains.len();
+            view.show_snapshot_notice(
+                format!(
+                    "Snapshot queued · {} of {chains} chains ready · s: cancel\n{detail}",
+                    chains - waiting.len()
+                ),
+                warning,
+            );
+            engine.set_snapshot_chains(waiting);
+            self.pending = true;
+            return;
+        }
+
+        if self.pending {
+            engine.set_snapshot_chains(Default::default());
+            self.pending = false;
+        }
+        match SavedSnapshot::capture(state, None, jiff::Timestamp::now()) {
+            Ok(snapshot) => {
+                let destination = store.clone();
+                self.writing = Some(tokio::task::spawn_blocking(move || {
+                    write_live_snapshot(destination, snapshot)
+                }));
+                view.show_snapshot_notice("Saving the latest portfolio balances…".into(), false);
+            }
+            Err(error) => view.show_snapshot_notice(format!("Snapshot failed: {error:#}"), true),
+        }
+    }
+
     pub async fn poll(
         &mut self,
         view: &mut View,
@@ -60,27 +110,10 @@ impl SnapshotCapture {
         store: &SnapshotStore,
         engine: Option<&Engine>,
     ) {
-        if self.writing.is_none()
-            && let Some(pending) = &self.pending
+        if self.pending
+            && let Some(engine) = engine
         {
-            match pending.capture_if_ready(state) {
-                Ok(Some(snapshot)) => {
-                    let destination = store.clone();
-                    self.writing = Some(tokio::task::spawn_blocking(move || {
-                        write_live_snapshot(destination, snapshot)
-                    }));
-                    if let Some(id) = pending.refresh_id()
-                        && let Some(engine) = engine
-                    {
-                        engine.finish_snapshot(id);
-                    }
-                    self.pending = None;
-                    view.show_snapshot_notice("Saving the latest portfolio bar…".into(), false);
-                }
-                Ok(None) => view.show_snapshot_notice(pending.message(state), false),
-                Err(error) => view
-                    .show_snapshot_notice(format!("Snapshot queued · {error:#} · s: cancel"), true),
-            }
+            self.capture_or_queue(view, state, store, engine);
         }
         if self.writing.as_ref().is_some_and(|task| task.is_finished()) {
             match self.writing.take().expect("Finished snapshot writer").await {

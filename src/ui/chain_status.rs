@@ -396,7 +396,7 @@ pub(super) fn draw(frame: &mut Frame, portfolio: &Portfolio, view: &mut View) {
         }
         if !portfolio.collection.chain_active(chain) {
             details.push("Collection paused outside the selected scope; cached balances keep their original timestamps.".into());
-        } else if let Some(wallet) = portfolio.collection.effective_scope().wallet {
+        } else if let Some(wallet) = &portfolio.collection.effective_scope(chain).wallet {
             details.push(format!(
                 "Refreshing wallet {wallet}; other wallets on this chain are paused."
             ));

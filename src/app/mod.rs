@@ -98,7 +98,10 @@ impl<'a> App<'a> {
                     });
                 }
             }
-            Action::RequestSnapshot => self.capture.request(&mut self.view, self.demo, self.engine),
+            Action::RequestSnapshot => {
+                self.capture
+                    .request(&mut self.view, self.demo, self.engine, self.store);
+            }
             Action::ToggleHistory => {
                 self.view.historical.enabled = !self.view.historical.enabled;
                 self.view.status_open = false;

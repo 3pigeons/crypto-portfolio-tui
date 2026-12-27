@@ -2,10 +2,8 @@
 pub mod allocation;
 mod archive;
 pub mod coverage;
-mod pending;
 mod store;
 pub use archive::SnapshotArchive;
-pub use pending::PendingSnapshot;
 pub use store::SnapshotStore;
 
 use crate::model::{Portfolio, SourceSnapshot};
