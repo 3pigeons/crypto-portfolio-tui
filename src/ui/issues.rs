@@ -379,7 +379,7 @@ fn chain_name(chain: Option<&str>) -> String {
         }
     }
 }
-fn elide(text: &str, width: usize) -> String {
+pub(super) fn elide(text: &str, width: usize) -> String {
     if Line::raw(text).width() <= width {
         return text.into();
     }

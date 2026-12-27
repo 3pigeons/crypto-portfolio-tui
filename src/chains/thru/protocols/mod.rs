@@ -138,6 +138,7 @@ impl Collected {
                 amount: value.ok().flatten(),
                 accounts: draft.accounts,
                 components,
+                reserved_amount: None,
                 valuation_error: error,
                 assets_usd: None,
                 debt_usd: None,

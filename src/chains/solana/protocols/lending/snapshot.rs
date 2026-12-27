@@ -240,6 +240,7 @@ impl Solana {
                     amount: None,
                     accounts: source_accounts,
                     components,
+                    reserved_amount: None,
                     valuation_error: error.clone(),
                     assets_usd: None,
                     debt_usd: None,

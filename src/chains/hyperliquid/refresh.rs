@@ -274,6 +274,7 @@ impl Hyperliquid {
             let mut position = empty_position(id.clone(), name.into());
             position.mint = Some(id.clone());
             position.amount = Some(amount);
+            position.reserved_amount = Some(hold);
             position.accounts = vec![id.clone()];
             position.trust = if amount < Decimal::ZERO {
                 None
@@ -523,6 +524,7 @@ fn empty_position(id: String, name: String) -> Position {
         accounts: Vec::new(),
         components: Vec::new(),
         valuation_error: None,
+        reserved_amount: None,
         assets_usd: None,
         debt_usd: None,
         net_usd: None,

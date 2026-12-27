@@ -67,6 +67,87 @@ fn render(
 }
 
 #[test]
+fn spot_details_split_at_wide_widths_and_stack_at_narrow_widths() {
+    let mut portfolio = demo::portfolio();
+    let mut spot = portfolio.sources["solana/DemoMainWallet/Wallet"].clone();
+    spot.chain = "lighter".into();
+    spot.label = "Demo Lighter wallet".into();
+    spot.source = "Spot".into();
+    spot.state_cursor = None;
+    spot.freshness = "Lighter Core REST response interval".into();
+    spot.positions.truncate(1);
+    let position = &mut spot.positions[0];
+    position.name = "LIT".into();
+    position.mint = Some("lighter:2".into());
+    position.accounts = vec!["192878".into()];
+    position.amount = Some(Decimal::new(8609960167813, 8));
+    position.reserved_amount = Some(Decimal::ZERO);
+    position.net_usd = Some(Decimal::new(22542073, 2));
+    position.details = "Perp-side margin is accounted for separately.".into();
+    portfolio.sources.clear();
+    portfolio
+        .sources
+        .insert("lighter/DemoMainWallet/Spot".into(), spot);
+
+    for (width, height) in [(70, 23), (170, 42)] {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut view = View::default();
+        view.wallet_table.select(Some(0));
+
+        let lines = render(&mut terminal, &portfolio, &mut view);
+        let top = lines
+            .iter()
+            .position(|line| line.contains("details ·"))
+            .unwrap();
+        let summary = &lines[top + 1..top + 7];
+        assert!(summary[0].contains("LIT · Spot") && summary[0].contains("$225,420.73"));
+        assert!(summary[1].contains("Demo Lighter wallet"));
+        assert!(
+            summary
+                .iter()
+                .any(|line| line.contains("86,099.60167813 LIT"))
+        );
+        assert!(
+            summary
+                .iter()
+                .any(|line| line.contains("Includes 0 LIT reserved for open orders."))
+        );
+        assert!(
+            summary
+                .iter()
+                .any(|line| line.contains("Fetched") && line.contains("Account #192878"))
+        );
+        assert!(!summary.iter().any(|line| line.contains("Perp-side margin")));
+        let balance = summary
+            .iter()
+            .position(|line| line.contains("Balance"))
+            .unwrap();
+        let source = summary
+            .iter()
+            .position(|line| line.contains("Source"))
+            .unwrap();
+        if width == 170 {
+            assert_eq!(balance, source);
+            assert!(summary[balance].contains("Balance") && summary[balance].contains("│  Source"));
+        } else {
+            assert!(balance < source);
+        }
+        view.details_scroll = 4;
+        let notes = render(&mut terminal, &portfolio, &mut view);
+        assert!(
+            notes[top..]
+                .iter()
+                .any(|line| line.contains("Perp-side margin"))
+        );
+        assert!(
+            notes[top..]
+                .iter()
+                .any(|line| line.contains("REST response interval"))
+        );
+    }
+}
+
+#[test]
 fn navigating_protocols_keeps_the_overview_and_selected_row_visible() {
     let portfolio = many_positions();
     for (width, height, minimum_visible) in [(70, 23, 1), (100, 30, 4), (160, 42, 10)] {

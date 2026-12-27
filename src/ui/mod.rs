@@ -1,6 +1,7 @@
 //! Portfolio layout and rendering; interaction state and legend have their own modules.
 pub mod activity;
 pub mod chain_status;
+mod details;
 pub mod historical;
 mod issues;
 mod legend;
@@ -12,7 +13,6 @@ use crate::{
     config::{ChartConfig, TokenFilter},
     model::{Portfolio, Position, SourceSnapshot, TokenTrust, asset_key},
 };
-use jiff::Timestamp;
 use legend::draw_chart_and_legend;
 use ratatui::{
     prelude::*,
@@ -172,7 +172,7 @@ fn draw_live(
         Constraint::Length(4),
         Constraint::Fill(1),
         Constraint::Fill(1),
-        Constraint::Length(6),
+        Constraint::Length(8),
         Constraint::Length(2),
         Constraint::Length(1),
     ])
@@ -425,50 +425,28 @@ fn draw_live(
             .and_then(|i| protocol_rows.get(i)),
         Focus::Chart => None,
     };
-    let details = if let Some((source, p)) = selected {
-        let account = p.accounts.first().map_or_else(String::new, |address| {
-            let extra = if p.accounts.len() > 1 {
-                format!(" (+{})", p.accounts.len() - 1)
-            } else {
-                String::new()
-            };
-            format!(" · account {address}{extra}")
-        });
-        format!(
-            "{} · {} · {} · state {} · fetched {}s ago{}{}\n{}\n{}",
-            source.chain,
-            source.label,
-            source.source,
-            source
-                .state_cursor
-                .map(|s| format!("{} {s}", cursor_unit(&source.chain)))
-                .unwrap_or_else(|| "indexed API (separate)".into()),
-            (Timestamp::now() - source.fetched_at).as_secs().max(0),
-            account,
-            if portfolio
-                .collection
-                .effective_scope(&source.chain)
-                .matches(&source.chain, &source.wallet)
-            {
-                ""
-            } else {
-                " · paused / cached"
-            },
-            p.details,
-            source.freshness
-        )
-    } else if view.focus == Focus::Chart {
-        "Chart focused · Enter: full legend · ↑↓: browse legend · Tab/Shift+Tab: next/previous panel\nEach bar shows the selected chain and wallet at one refresh. Colors stay assigned to the same assets.\nThe full legend shows complete names and latest USD values; PgUp/PgDn scrolls it.\nSmall holdings follow the configured Others threshold within the selected portfolio.".into()
+    if let Some((source, position)) = selected {
+        details::draw(
+            frame,
+            chunks[3],
+            portfolio,
+            source,
+            position,
+            view.details_scroll,
+        );
     } else {
-        "Select a row with ↑/↓ to inspect its token, verification, and data freshness.\nSolana uses RPC + Jupiter/NAV; EVM chains use RPC + DefiLlama; HyperCore and Lighter use their public APIs. Thru betanet uses gRPC and stays unpriced.\nUnverified wallet tokens are excluded; h reveals them.\nDust filtering affects display only. Chart follows the selected chain and wallet once per refresh.".into()
-    };
-    frame.render_widget(
-        Paragraph::new(details)
-            .wrap(Wrap { trim: false })
-            .scroll((view.details_scroll, 0))
-            .block(panel(" details · PgUp/PgDn to scroll ".into(), false)),
-        chunks[3],
-    );
+        let instructions = if view.focus == Focus::Chart {
+            "Chart focused · Enter: full legend · ↑↓: browse legend · Tab/Shift+Tab: next/previous panel\nEach bar shows the selected chain and wallet at one refresh. Colors stay assigned to the same assets.\nThe full legend shows complete names and latest USD values; PgUp/PgDn scrolls it.\nSmall holdings follow the configured Others threshold within the selected portfolio."
+        } else {
+            "Select a wallet asset or protocol position with ↑/↓ to inspect it.\nPgDn opens the position’s full accounting and source details."
+        };
+        frame.render_widget(
+            Paragraph::new(instructions)
+                .wrap(Wrap { trim: false })
+                .block(panel(" details · navigation ".into(), false)),
+            chunks[3],
+        );
+    }
     let status = issues::Issues::collect(portfolio).summary(chunks[4].width);
     frame.render_widget(
         Paragraph::new(status).block(Block::default().borders(Borders::TOP)),
