@@ -71,6 +71,7 @@ impl Bitcoin {
                     amount: Some(amount),
                     accounts: vec![wallet.address.clone()],
                     components: Vec::new(),
+                    reserved_amount: None,
                     valuation_error: None,
                     assets_usd: usd,
                     debt_usd: Some(Decimal::ZERO),

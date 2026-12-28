@@ -181,7 +181,7 @@ impl Solana {
                 let name = if mint == SOL_MINT { "SOL".into() } else {
                     registry.and_then(|r| r.tokens.get(&mint)).map(|t| t.symbol.clone()).unwrap_or_else(|| "Unverified token".into())
                 };
-                Position { id:mint.clone(), name, mint:Some(mint.clone()), amount:Some(amount), accounts, components:vec![], valuation_error:None, assets_usd:None, debt_usd:Some(Decimal::ZERO), net_usd:None,
+                Position { id:mint.clone(), name, mint:Some(mint.clone()), amount:Some(amount), reserved_amount:None, accounts, components:vec![], valuation_error:None, assets_usd:None, debt_usd:Some(Decimal::ZERO), net_usd:None,
                     price_usd:None, price_slot:None, price_source:None,
                     details:format!("Mint {mint} · {verification:?} · exact balance {}", amount.normalize()),
                     ignored:self.filter.ignore.contains(&mint), trust:Some(verification), ltv:None, liquidation_ltv:None }

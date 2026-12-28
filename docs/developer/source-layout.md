@@ -202,6 +202,7 @@ src/
     ├── mod.rs              Main draw function, tables and presentation helpers
     ├── view.rs             Focus, filtering, selection and expansion state
     ├── activity.rs         Embedded recent transaction column, filters and details
+    ├── details.rs          Live position summary, source information and accounting notes
     ├── historical.rs       Saved-observation browsing and offline history
     ├── historical/
     │   ├── dashboard.rs    Combined history/activity page and responsive layout

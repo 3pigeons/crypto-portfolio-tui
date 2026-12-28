@@ -15,6 +15,9 @@ pub struct Position {
     pub name: String,
     pub mint: Option<String>,
     pub amount: Option<Decimal>,
+    /// Spot quantity reserved for orders and already included in amount.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reserved_amount: Option<Decimal>,
     /// On-chain account addresses contributing to this position.
     pub accounts: Vec<String>,
     /// Protocol principal, fees, collateral and debt, each priced by its own mint.

@@ -436,6 +436,7 @@ impl Solana {
                     mint: None,
                     amount: None,
                     accounts: provenance,
+                    reserved_amount: None,
                     components,
                     valuation_error,
                     assets_usd: None,

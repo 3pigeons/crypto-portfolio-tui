@@ -59,6 +59,7 @@ pub(super) fn spot(
         position.accounts = vec![account.index.to_string()];
         position.mint = Some(mint.clone());
         position.amount = Some(asset.balance);
+        position.reserved_amount = Some(asset.locked_balance);
         position.trust = Some(if prices.contains_key(&asset.asset_id) {
             TokenTrust::Listed
         } else {
@@ -272,6 +273,7 @@ pub(super) fn empty(id: String, name: String) -> Position {
         accounts: Vec::new(),
         components: Vec::new(),
         valuation_error: None,
+        reserved_amount: None,
         assets_usd: None,
         debt_usd: None,
         net_usd: None,

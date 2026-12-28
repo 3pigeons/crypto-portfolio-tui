@@ -920,9 +920,31 @@ fn tui_renders_at_normal_and_small_sizes_and_exposes_full_mints() {
                 .map(|c| c.symbol())
                 .collect::<String>();
             assert!(text.contains("$45245.00"));
-            assert!(text.contains(SOL_MINT));
+            assert!(text.contains("SOL · Wallet"));
             assert!(text.contains("Multiply"));
             assert!(text.contains("1 hidden"));
+
+            view.details_scroll = 4;
+            terminal
+                .draw(|f| {
+                    ui::draw(
+                        f,
+                        &state,
+                        &mut view,
+                        &TokenFilter::default(),
+                        &Default::default(),
+                        true,
+                    )
+                })
+                .unwrap();
+            let notes: String = terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|c| c.symbol())
+                .collect();
+            assert!(notes.contains(SOL_MINT));
         }
     }
 }

@@ -45,6 +45,7 @@ fn position(id: &str, name: &str, mint: Option<&str>, assets: i64, debt: i64) ->
         amount: None,
         accounts: vec![],
         components: vec![],
+        reserved_amount: None,
         valuation_error: None,
         assets_usd: Some(assets.into()),
         debt_usd: Some(debt.into()),

@@ -205,6 +205,7 @@ async fn paginated_main_and_subaccount_values_count_spot_equity_and_owned_pool_s
             Some(number("10")),
             "Do not add locked balance or perp margin"
         );
+        assert_eq!(spot.positions[0].reserved_amount, Some(number("3")));
         assert!(spot.freshness.contains("Not historical or block-pinned"));
         let perps = &portfolio.sources[&format!("lighter/{WALLET}/Perpetuals")];
         assert_eq!(

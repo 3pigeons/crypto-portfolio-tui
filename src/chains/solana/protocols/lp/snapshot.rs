@@ -210,6 +210,7 @@ impl Solana {
                         .chain(receipt_accounts)
                         .collect(),
                     components,
+                    reserved_amount: None,
                     valuation_error: None,
                     assets_usd: None,
                     debt_usd: Some(Decimal::ZERO),

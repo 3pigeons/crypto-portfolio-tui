@@ -149,6 +149,7 @@ pub fn parse_portfolio(data: &Value, wallet: &Wallet, cursor: u64) -> Result<Sou
                 amount: None,
                 accounts: vec![id.into()],
                 components: vec![],
+                reserved_amount: None,
                 valuation_error: None,
                 assets_usd: assets,
                 debt_usd: debt,

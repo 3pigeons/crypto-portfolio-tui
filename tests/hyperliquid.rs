@@ -216,6 +216,14 @@ async fn classic_equity_counts_total_spot_once_and_excludes_perp_notional_and_du
     assert_eq!(
         spot.positions
             .iter()
+            .find(|p| p.id == USDC)
+            .unwrap()
+            .reserved_amount,
+        Some(number("25"))
+    );
+    assert_eq!(
+        spot.positions
+            .iter()
             .find(|p| p.id == HYPE)
             .unwrap()
             .net_usd,

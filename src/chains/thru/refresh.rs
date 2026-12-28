@@ -43,6 +43,7 @@ fn position(
         amount: value.ok(),
         accounts,
         components: Vec::new(),
+        reserved_amount: None,
         valuation_error: error,
         assets_usd: None,
         debt_usd: Some(Decimal::ZERO),
