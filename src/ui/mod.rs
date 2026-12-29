@@ -22,6 +22,8 @@ use rust_decimal::Decimal;
 pub use thru_easter_egg::ThruEasterEgg;
 pub use view::{Focus, LegendGroupSelection, View};
 
+pub(crate) const DETAILS_PAGE_ROWS: u16 = 4;
+
 pub fn money(value: Option<Decimal>) -> String {
     value
         .map(|v| format!("${:.2}", v.round_dp(2)))
@@ -272,6 +274,12 @@ fn draw_live(
     frame.render_widget(Paragraph::new(header).block(header_block), chunks[0]);
 
     let wallet_rows = rows(portfolio, view, filter, "Wallet");
+    let protocol_rows = rows(portfolio, view, filter, "Protocol");
+    match view.focus {
+        Focus::Wallet => view.keep_details_selection(&wallet_rows),
+        Focus::Protocol => view.keep_details_selection(&protocol_rows),
+        Focus::Chart => {}
+    }
     if view
         .wallet_table
         .selected()
@@ -330,7 +338,7 @@ fn draw_live(
             wallet_rows.len(),
             hidden_count
         ),
-        view.focus == Focus::Wallet,
+        view.focus == Focus::Wallet && !view.details_focused(),
     ))
     .row_highlight_style(Style::default().bg(Color::DarkGray).fg(Color::White))
     .highlight_symbol("› ");
@@ -348,7 +356,6 @@ fn draw_live(
         top[1],
     );
 
-    let protocol_rows = rows(portfolio, view, filter, "Protocol");
     if view
         .protocol_table
         .selected()
@@ -408,7 +415,7 @@ fn draw_live(
             " protocol positions · {} total · assets − debt ",
             protocol_rows.len()
         ),
-        view.focus == Focus::Protocol,
+        view.focus == Focus::Protocol && !view.details_focused(),
     ))
     .row_highlight_style(Style::default().bg(Color::DarkGray).fg(Color::White))
     .highlight_symbol("› ");
@@ -432,13 +439,14 @@ fn draw_live(
             portfolio,
             source,
             position,
-            view.details_scroll,
+            view.details_focused(),
+            &mut view.details_scroll,
         );
     } else {
         let instructions = if view.focus == Focus::Chart {
             "Chart focused · Enter: full legend · ↑↓: browse legend · Tab/Shift+Tab: next/previous panel\nEach bar shows the selected chain and wallet at one refresh. Colors stay assigned to the same assets.\nThe full legend shows complete names and latest USD values; PgUp/PgDn scrolls it.\nSmall holdings follow the configured Others threshold within the selected portfolio."
         } else {
-            "Select a wallet asset or protocol position with ↑/↓ to inspect it.\nPgDn opens the position’s full accounting and source details."
+            "Select a wallet asset or protocol position with ↑/↓.\nPress Enter to focus its accounting and source details."
         };
         frame.render_widget(
             Paragraph::new(instructions)
@@ -452,10 +460,15 @@ fn draw_live(
         Paragraph::new(status).block(Block::default().borders(Borders::TOP)),
         chunks[4],
     );
+    let navigation = if view.details_focused() {
+        "↑↓: scroll  Enter/Esc/Tab: back"
+    } else {
+        "Tab: panel  ↑↓: select  Enter: open"
+    };
     frame.render_widget(
-        Paragraph::new(
-            " i: status  s: snapshot  t: history  Tab: panel  ↑↓: select  PgUp/Dn: details  c: chain  w: wallet  h: hidden  r: refresh  q: quit",
-        )
+        Paragraph::new(format!(
+            " i: status  s: snapshot  t: history  {navigation}  PgUp/Dn: details  c: chain  w: wallet  h: hidden  r: refresh  q: quit",
+        ))
         .style(Style::default().fg(Color::DarkGray)),
         chunks[5],
     );

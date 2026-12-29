@@ -147,6 +147,7 @@ fn legend_key(view: &mut View, key: KeyCode) -> Action {
 
 fn live_key(view: &mut View, key: KeyCode, state: &Portfolio, filter: &TokenFilter) -> Action {
     match key {
+        KeyCode::Enter | KeyCode::Esc if view.details_focused() => view.leave_details(),
         KeyCode::Char('q') | KeyCode::Esc => return Action::Quit,
         KeyCode::Char('c') => {
             view.cycle_chain(state);
@@ -161,6 +162,7 @@ fn live_key(view: &mut View, key: KeyCode, state: &Portfolio, filter: &TokenFilt
             view.reset();
         }
         KeyCode::Enter if view.focus == Focus::Chart => view.legend_open = true,
+        KeyCode::Enter => view.focus_details(state, filter),
         KeyCode::Tab => view.cycle_focus(false),
         KeyCode::BackTab => view.cycle_focus(true),
         KeyCode::PageDown if view.focus == Focus::Chart => {
@@ -171,8 +173,12 @@ fn live_key(view: &mut View, key: KeyCode, state: &Portfolio, filter: &TokenFilt
             view.legend_open = true;
             view.legend_table.scroll_up_by(10);
         }
-        KeyCode::PageDown => view.details_scroll = view.details_scroll.saturating_add(4),
-        KeyCode::PageUp => view.details_scroll = view.details_scroll.saturating_sub(4),
+        KeyCode::PageDown => view.scroll_details(true, ui::DETAILS_PAGE_ROWS),
+        KeyCode::PageUp => view.scroll_details(false, ui::DETAILS_PAGE_ROWS),
+        KeyCode::Down | KeyCode::Char('j') if view.details_focused() => {
+            view.scroll_details(true, 1)
+        }
+        KeyCode::Up | KeyCode::Char('k') if view.details_focused() => view.scroll_details(false, 1),
         KeyCode::Down | KeyCode::Char('j') => view.move_selection(true, state, filter),
         KeyCode::Up | KeyCode::Char('k') => view.move_selection(false, state, filter),
         KeyCode::Char('r') => return Action::RefreshPortfolio,

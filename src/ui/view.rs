@@ -1,8 +1,8 @@
 //! Panel focus, filters, selections and legend expansion state.
-use super::rows;
+use super::{DETAILS_PAGE_ROWS, rows};
 use crate::{
     config::TokenFilter,
-    model::{Portfolio, SourceSnapshot},
+    model::{Portfolio, Position, SourceSnapshot},
 };
 use ratatui::widgets::TableState;
 use std::{
@@ -29,6 +29,13 @@ pub struct SnapshotNotice {
     expires_at: Instant,
 }
 
+pub struct DetailsSelection {
+    chain: String,
+    wallet: String,
+    source: String,
+    position_id: String,
+}
+
 #[derive(Default)]
 pub struct View {
     pub thru_easter_egg: super::ThruEasterEgg,
@@ -45,6 +52,7 @@ pub struct View {
     pub wallet_table: TableState,
     pub protocol_table: TableState,
     pub details_scroll: u16,
+    pub details_selection: Option<DetailsSelection>,
     pub legend_open: bool,
     pub legend_table: TableState,
     pub expanded_others: BTreeSet<String>,
@@ -114,12 +122,78 @@ impl View {
     }
 
     pub fn cycle_focus(&mut self, backwards: bool) {
+        if self.details_focused() {
+            self.leave_details();
+            return;
+        }
         self.focus = match (self.focus, backwards) {
             (Focus::Wallet, false) | (Focus::Protocol, true) => Focus::Chart,
             (Focus::Chart, false) | (Focus::Wallet, true) => Focus::Protocol,
             (Focus::Protocol, false) | (Focus::Chart, true) => Focus::Wallet,
         };
         self.details_scroll = 0;
+    }
+
+    pub fn details_focused(&self) -> bool {
+        self.details_selection.is_some()
+    }
+
+    pub(crate) fn focus_details(&mut self, portfolio: &Portfolio, filter: &TokenFilter) {
+        let (table, kind) = match self.focus {
+            Focus::Wallet => (&self.wallet_table, "Wallet"),
+            Focus::Protocol => (&self.protocol_table, "Protocol"),
+            Focus::Chart => return,
+        };
+        if let Some(index) = table.selected()
+            && let Some((source, position)) = rows(portfolio, self, filter, kind).get(index)
+        {
+            self.details_selection = Some(DetailsSelection {
+                chain: source.chain.clone(),
+                wallet: source.wallet.clone(),
+                source: source.source.clone(),
+                position_id: position.id.clone(),
+            });
+            self.details_scroll = self.details_scroll.max(DETAILS_PAGE_ROWS);
+        }
+    }
+
+    pub(crate) fn leave_details(&mut self) {
+        self.details_selection = None;
+        self.details_scroll = 0;
+    }
+
+    pub(crate) fn scroll_details(&mut self, down: bool, lines: u16) {
+        let minimum = if self.details_focused() {
+            DETAILS_PAGE_ROWS
+        } else {
+            0
+        };
+        self.details_scroll = if down {
+            self.details_scroll.saturating_add(lines)
+        } else {
+            self.details_scroll.saturating_sub(lines).max(minimum)
+        };
+    }
+
+    pub(super) fn keep_details_selection(&mut self, rows: &[(&SourceSnapshot, &Position)]) {
+        let Some(selection) = &self.details_selection else {
+            return;
+        };
+        let index = rows.iter().position(|(source, position)| {
+            source.chain == selection.chain
+                && source.wallet == selection.wallet
+                && source.source == selection.source
+                && position.id == selection.position_id
+        });
+        let table = match self.focus {
+            Focus::Wallet => &mut self.wallet_table,
+            Focus::Protocol => &mut self.protocol_table,
+            Focus::Chart => return,
+        };
+        table.select(index);
+        if index.is_none() {
+            self.leave_details();
+        }
     }
 
     pub fn matches(&self, source: &SourceSnapshot) -> bool {
@@ -175,7 +249,7 @@ impl View {
     pub fn reset(&mut self) {
         self.wallet_table.select(None);
         self.protocol_table.select(None);
-        self.details_scroll = 0;
+        self.leave_details();
     }
 
     pub fn move_selection(&mut self, down: bool, portfolio: &Portfolio, filter: &TokenFilter) {
