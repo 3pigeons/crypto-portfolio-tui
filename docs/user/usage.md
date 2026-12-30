@@ -67,7 +67,7 @@ The historical graph shows all-chain **priced net worth** at actual UTC capture 
 | `PgUp` / `PgDn` | Scroll selected position details, including additional collateral/debt legs |
 | `r` | Refresh the selected chain/wallet scope; reload files in historical mode |
 | `t` | Toggle live and persistent historical net worth |
-| `s` | Refresh the whole portfolio and save its completed bar; press again while waiting to cancel |
+| `s` | Save the latest readings for all wallets. If readings are missing, the save waits for them. Press again to cancel. |
 | `q`, `Esc` | Close an open status or legend window. Esc also returns from focused details or activity. Otherwise quit. |
 | `Ctrl-C` | Quit from any view |
 
