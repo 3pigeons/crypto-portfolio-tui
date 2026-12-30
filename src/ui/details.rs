@@ -1,5 +1,5 @@
 //! Summary and source information for the selected live position.
-use super::{cursor_unit, issues::elide, money, panel, position_color, short};
+use super::{DETAILS_PAGE_ROWS, cursor_unit, issues::elide, money, panel, position_color, short};
 use crate::model::{Portfolio, Position, SourceSnapshot, TokenTrust};
 use jiff::Timestamp;
 use ratatui::{
@@ -17,38 +17,62 @@ pub(super) fn draw(
     portfolio: &Portfolio,
     source: &SourceSnapshot,
     position: &Position,
-    scroll: u16,
+    focused: bool,
+    scroll: &mut u16,
 ) {
-    let footer = if scroll == 0 {
-        " PgDn: full details "
+    let footer = if focused {
+        " ↑↓: scroll · Enter/Esc/Tab: back "
+    } else if *scroll == 0 {
+        " Enter: focus · PgDn: full details "
     } else {
-        " PgUp/PgDn: full details "
+        " Enter: focus · PgUp/PgDn: scroll "
     };
-    let title = if scroll == 0 {
+    let title = if *scroll == 0 {
         " details · overview "
     } else {
         " details · accounting and source "
     };
-    let block = panel(title.into(), false)
+    let block = panel(title.into(), focused)
         .padding(Padding::horizontal(1))
         .title_bottom(Line::styled(footer, Style::new().fg(Color::DarkGray)).right_aligned());
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    if scroll == 0 {
+    if *scroll == 0 {
         draw_summary(frame, inner, portfolio, source, position);
     } else {
-        draw_notes(frame, inner, source, position, scroll.saturating_sub(4));
+        let (body, notes) = if focused {
+            let [header, body] =
+                Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]).areas(inner);
+            draw_heading(frame, header, portfolio, source, position);
+            (body, focused_fields(portfolio, source, position))
+        } else {
+            (
+                inner,
+                vec![Line::styled(position.name.as_str(), LABEL.bold())],
+            )
+        };
+        let offset = draw_notes(
+            frame,
+            body,
+            source,
+            position,
+            notes,
+            focused,
+            scroll.saturating_sub(DETAILS_PAGE_ROWS),
+        );
+        if focused {
+            *scroll = DETAILS_PAGE_ROWS.saturating_add(offset);
+        }
     }
 }
 
-fn draw_summary(
+fn draw_heading(
     frame: &mut Frame,
     area: Rect,
     portfolio: &Portfolio,
     source: &SourceSnapshot,
     position: &Position,
 ) {
-    let [header, body] = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]).areas(area);
     let warning = valuation_warning(position);
     let value = grouped_money(position.net_usd);
     let value_width = (Line::raw(&value)
@@ -56,7 +80,7 @@ fn draw_summary(
         .max(warning.as_ref().map_or(0, |text| Line::raw(text).width()))
         .min(usize::from(area.width / 2))) as u16;
     let [name, valuation] =
-        Layout::horizontal([Constraint::Fill(1), Constraint::Length(value_width)]).areas(header);
+        Layout::horizontal([Constraint::Fill(1), Constraint::Length(value_width)]).areas(area);
     let title = format!("{} · {}", position.name, source.source);
     let title_width = usize::from(name.width.saturating_sub(3));
     frame.render_widget(
@@ -91,7 +115,17 @@ fn draw_summary(
         ));
     }
     frame.render_widget(Paragraph::new(value_lines).right_aligned(), valuation);
+}
 
+fn draw_summary(
+    frame: &mut Frame,
+    area: Rect,
+    portfolio: &Portfolio,
+    source: &SourceSnapshot,
+    position: &Position,
+) {
+    let [header, body] = Layout::vertical([Constraint::Length(2), Constraint::Fill(1)]).areas(area);
+    draw_heading(frame, header, portfolio, source, position);
     let (heading, primary, secondary) = position_summary(source, position);
     let (provider, freshness, identity) = source_summary(portfolio, source, position);
     if area.width >= SOURCE_COLUMN_MIN_WIDTH {
@@ -238,22 +272,66 @@ fn source_summary(
     (provider, age, identity)
 }
 
-fn draw_notes(
-    frame: &mut Frame,
-    area: Rect,
+fn focused_fields(
+    portfolio: &Portfolio,
     source: &SourceSnapshot,
     position: &Position,
-    scroll: u16,
-) {
-    let mut notes = vec![Line::styled(position.name.as_str(), LABEL.bold())];
-    notes.extend(position.details.lines().map(Line::raw));
+) -> Vec<Line<'static>> {
+    let (heading, primary, secondary) = position_summary(source, position);
+    let mut fields = vec![detail_field(heading, primary)];
+    if let Some(price) = position.price_usd {
+        let mut quote = format!("${}", grouped_number(&price.normalize().to_string()));
+        if let Some(price_source) = &position.price_source {
+            quote.push_str(" · ");
+            quote.push_str(price_source);
+        }
+        fields.push(detail_field("Quote", quote));
+    }
+    let (provider, freshness, state) = source_summary(portfolio, source, position);
+    fields.push(detail_field(
+        "Source",
+        format!("{provider} · {freshness}{state}"),
+    ));
+    if let Some(mint) = &position.mint {
+        let token = position
+            .trust
+            .map_or_else(|| mint.clone(), |trust| format!("{mint} · {trust:?}"));
+        fields.push(detail_field("Token ID", token));
+    }
+    if !secondary.is_empty() {
+        fields.push(detail_field("", secondary));
+    }
+    fields.push(Line::default());
+    fields
+}
+
+fn detail_field(label: &'static str, value: String) -> Line<'static> {
+    Line::from(vec![
+        Span::styled(format!("{label:<10}"), LABEL),
+        Span::raw(value),
+    ])
+}
+
+fn draw_notes<'a>(
+    frame: &mut Frame,
+    area: Rect,
+    source: &'a SourceSnapshot,
+    position: &'a Position,
+    mut notes: Vec<Line<'a>>,
+    focused: bool,
+    mut offset: u16,
+) -> u16 {
+    if !position.details.is_empty() {
+        notes.push(Line::styled("Accounting notes", LABEL));
+        notes.extend(position.details.lines().map(Line::raw));
+    }
     if let Some(error) = &position.valuation_error {
         notes.push(Line::styled(error.as_str(), Style::new().fg(Color::Yellow)));
     }
-    notes.push(Line::styled("Source and freshness", LABEL));
+    notes.push(Line::styled("Source provenance", LABEL));
     notes.extend(source.freshness.lines().map(Line::raw));
     notes.push(Line::raw(format!("Fetched at {}", source.fetched_at)));
-    if let Some(mint) = &position.mint {
+    if !focused && let Some(mint) = &position.mint {
         notes.push(Line::raw(format!("Token ID {mint}")));
     }
     for account in &position.accounts {
@@ -261,12 +339,15 @@ fn draw_notes(
             notes.push(Line::raw(format!("Account {account}")));
         }
     }
-    frame.render_widget(
-        Paragraph::new(notes)
-            .wrap(Wrap { trim: false })
-            .scroll((scroll, 0)),
-        area,
-    );
+    let paragraph = Paragraph::new(notes).wrap(Wrap { trim: false });
+    if offset != 0 {
+        let last_page = paragraph
+            .line_count(area.width)
+            .saturating_sub(usize::from(area.height));
+        offset = offset.min(u16::try_from(last_page).unwrap_or(u16::MAX));
+    }
+    frame.render_widget(paragraph.scroll((offset, 0)), area);
+    offset
 }
 
 fn grouped_money(value: Option<Decimal>) -> String {

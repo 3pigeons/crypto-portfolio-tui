@@ -61,20 +61,21 @@ The historical graph shows all-chain **priced net worth** at actual UTC capture 
 | `w` | Select the wallet to display and refresh, including all wallets |
 | `h` | Reveal or hide unverified/suspicious tokens, unpriced tokens, dust, and ignored balances |
 | `Enter` on graph | Open graph and full legend side by side; Enter on Others expands/collapses it; Esc closes |
-| `Tab`, `Shift+Tab` | Cycle wallet assets → graph → protocol positions; Shift+Tab reverses |
-| `↑` / `↓`, `j` / `k` | Select a table row, or open and browse the legend when the graph is focused |
+| `Enter` on a position | Toggle focus between the selected row and its details |
+| `Tab`, `Shift+Tab` | Return from focused details, or cycle wallet assets → graph → protocol positions |
+| `↑` / `↓`, `j` / `k` | Scroll focused details, select a table row, or open and browse the graph legend |
 | `PgUp` / `PgDn` | Scroll selected position details, including additional collateral/debt legs |
 | `r` | Refresh the selected chain/wallet scope; reload files in historical mode |
 | `t` | Toggle live and persistent historical net worth |
 | `s` | Refresh the whole portfolio and save its completed bar; press again while waiting to cancel |
-| `q`, `Esc` | Close an open status/legend window; otherwise quit (Esc leaves activity first) |
+| `q`, `Esc` | Close an open status or legend window. Esc also returns from focused details or activity. Otherwise quit. |
 | `Ctrl-C` | Quit from any view |
 
 Chain and wallet selection changes collection, tables, view subtotal, chart, and legend together. With all chains/all wallets selected, everything refreshes. Selecting a chain pauses other chains; selecting a wallet limits discovery and balances to that address on the selected chain, or across its configured chains when the chain selection is all. Paused chains make no new head polls or portfolio requests. Requests already started may finish.
 
 Switching selection immediately shows cached holdings and requests a refresh of the new scope. Discovery state and metadata are retained for later visits. The headline continues to include cached holdings from outside the scope and says **includes paused data**; status marks paused chains, and source details retain the original fetched time. Press `r` to refresh only the selected scope. Returning to all resumes every configured chain and wallet. Historical bars use the wallet contributions recorded at each refresh, preserving their original values and asset colors when switching filters.
 
-The selected position’s details start with its USD value, balance or collateral and debt, and source freshness. Wide terminals show the balance and source side by side. Narrow terminals stack them. Press `PgDn` for accounting notes, full IDs and exact source times, then `PgUp` to return to the summary. The wallet and protocol tables keep their sizes as you move between positions.
+The selected position’s details start with its USD value, balance or collateral and debt, and source freshness. Wide terminals show the balance and source side by side. Narrow terminals stack them. Press `Enter` on a row to bring its balance, quote and source into focus. Use `↑` and `↓` to scroll through the accounting notes, full IDs and exact source times. The selected name and USD value stay at the top. Press `Enter` again, `Esc`, `Tab`, or `Shift+Tab` to return to the row. From the table, `PgDn` opens the notes and `PgUp` scrolls back to the summary.
 
 The realtime header uses three content rows regardless of the number of chains. Its status strip shows green `●` for current, yellow `↻` for refreshing, red `!` for failed/stale, gray `…` for an initial wait, and gray `‖` for paused chains. Small terminals show `+N` for chips that do not fit. Select a chain with `c` to replace the strip with that chain’s data age and refresh status. Press `i` for the scrollable all-chain table; `↑↓`/`jk` selects a chain, `PgUp/PgDn` scrolls its errors and coverage notes, and `i`, `Esc` or `q` closes the panel. The table shows how old the published balances are and when the next refresh or retry is due. A fresh head can appear before any balances have loaded. Opening the panel preserves filters and table selections and makes no network requests. Current refers to refresh health; the separate unpriced/coverage indicators still apply. Monad’s known native-staking limit appears under Coverage (partial) when you select Monad, without adding issue counts or taking focus from actual failures. Totals and saved snapshots retain their partial coverage flags.
 

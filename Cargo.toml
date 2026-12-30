@@ -39,7 +39,7 @@ num-bigint = "0.5"
 prost = "0.14"
 # Later releases changed to the noncommercial Orca License. Keep Apache-2.0 math.
 orca_whirlpools_core = { version = "=1.0.3", default-features = false }
-ratatui = "0.30.2"
+ratatui = { version = "0.30.2", features = ["unstable-rendered-line-info"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "json", "gzip"] }
 rust_decimal = { version = "1", features = ["serde-with-str"] }
 serde = { version = "1", features = ["derive", "rc"] }
