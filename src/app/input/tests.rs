@@ -84,6 +84,10 @@ fn enter_is_context_specific_and_chart_navigation_retains_legend_behavior() {
     view.focus = Focus::Chart;
     assert_eq!(press(&mut view, KeyCode::Enter), Action::Continue);
     assert!(view.legend_open);
+    view.legend_table.select(Some(2));
+    assert_eq!(press(&mut view, KeyCode::Enter), Action::Continue);
+    assert!(view.legend_open);
+    assert_eq!(view.legend_table.selected(), Some(2));
     assert_eq!(press(&mut view, KeyCode::Tab), Action::Continue);
     assert!(!view.legend_open);
     assert_eq!(view.focus, Focus::Protocol);

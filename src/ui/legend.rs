@@ -208,7 +208,7 @@ pub(super) fn draw_chart_and_legend(
             } else if row.group.is_some() {
                 if row.expanded { "Others is expanded. Enter: collapse group.".into() } else { "Enter: expand Others into its individual assets.".into() }
             } else {
-                "Latest-bar values; history-only series have no value in the latest bar. Enter: close.".into()
+                "Values are from the latest bar. History-only series appear in earlier bars.".into()
             };
             format!("{}\nLatest USD: {value} · portfolio {} · Others {}\n{explanation}\n↑↓/PgUp/PgDn: browse · Esc/q: close · Tab/Shift+Tab: change panel", asset.label, percent(asset.portfolio_percent), percent(asset.others_percent))
         })
@@ -223,7 +223,7 @@ pub(super) fn draw_chart_and_legend(
     let action = if view.legend_group.is_some() {
         "Enter: expand/collapse Others · Esc/q: close"
     } else {
-        "Enter/Esc/q: close"
+        "Esc/q: close"
     };
     frame.render_widget(
         Paragraph::new(format!("↑↓/PgUp/PgDn: browse · {action}"))

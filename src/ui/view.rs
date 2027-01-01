@@ -116,8 +116,6 @@ impl View {
                 self.expanded_others.insert(group.key.clone());
             }
             self.legend_table.select(Some(group.parent_row));
-        } else {
-            self.legend_open = false;
         }
     }
 

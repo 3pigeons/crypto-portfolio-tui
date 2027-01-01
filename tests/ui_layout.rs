@@ -260,6 +260,8 @@ fn full_legend_keeps_the_chart_visible_while_scrolling_and_restores_the_protocol
             // Selected names are shown in full below the comparison, including
             // when the row's name column is narrow.
             assert!(lines.join("\n").contains(&entry.label));
+            assert!(lines.iter().any(|line| line.contains("Esc/q: close")));
+            assert!(!lines.iter().any(|line| line.contains("Enter: close")));
             assert!(lines.iter().any(|line| line.contains("$15000.00")));
             let buffer = terminal.backend().buffer();
             let chart_x = (1..width)
